@@ -1,0 +1,125 @@
+#!/bin/bash
+# WaypointMarker - Copyright (C) 2026 asalehtx
+# SPDX-License-Identifier: AGPL-3.0-only (see LICENSE)
+# Builds WaypointMarker.dll and runs every offline check.
+#
+#   tests/run_all.sh [runs]        runs = how many times in a row each test program must pass (default 10)
+#
+# 1. build.sh                      the real plugin DLL (Microsoft's compiler, .NET 2.0 runtime, AnyCPU)
+# 2. Tests.cs                      the engine with a fake game and a fake drawer: math, the place table, search,
+#                                  settings, saved places, the marker, dungeons, every command, the window's data
+#    RouteTests.cs                 the fast routes: the table's travel data, the planner on a small made-up world and
+#                                  against a slow, plain way of finding the best route
+#    RouteEngineTests.cs           the engine following a route, learning recalls and portals, the route commands,
+#                                  and the real table (Emily Yarow from Holtburg)
+#    QuestTests.cs                 the quest table and the engine walking a quest: finding one, what ticks a step
+#                                  off (chat, the pack, a portal), holding, dropping, relogs, and the real table
+#    WindowTests.cs                the window's sizes and text fitted to them; res/mainView.xml held to both
+#    TrackerTests.cs               the quest tracker: reading /myquests lines, the three tabs, search, timers, kill
+#                                  lines, Refresh (one /myquests per click, nothing with the switch off), the
+#                                  character's file; and since 1.7 sets of marks, the flag rows at the head of the
+#                                  quest table, and the Restart / Hand in button on a row: when it shows, what a
+#                                  click starts; since 1.8 Waypoint on a kill task under way: the marker on what
+#                                  it has you kill, with the row's count
+# 3. DecalSim.cs + FakeDecal.cs    the real PluginCore.cs, DecalDrawer.cs and MainView.cs against a stand-in Decal: a
+#    + FakeViews.cs                whole session (login, marker, icons, 3D objects that fail or go stale, portals,
+#                                  logoff, relog, two characters, files that can't be written, a routes session with
+#                                  the game's chat, spell casts, deaths and the portals Decal shows, a quests session)
+#                                  and, since 1.6, the window itself: stand-in controls made from res/mainView.xml,
+#                                  with buttons pressed, boxes typed in, tabs opened and rows clicked; a tracker
+#                                  session from /myquests in chat to the three lists
+# 4. check_plugin.py               the built DLL itself: runtime, references, every Decal / VVS / framework call it
+#                                  makes resolved in the real DLLs (Decal.Adapter 2.9.7.5 and 2.9.8.3), the short
+#                                  list of Decal's actions it may use (writing to chat, and /myquests typed for you),
+#                                  embedded files, the window layout, the icons, the place table
+#
+# 5. the place table            (only when the ACE world database is on this machine) rebuilt from the database
+#                                  with tools/build_places.py and compared byte for byte with the embedded one
+# 6. the quest table            the same for tools/build_quests.py and res/quests.tsv.gz (takes about two minutes),
+#                                  and every quest flag of that database through the quest tracker's rules,
+#                                  with a count of how many of them the table ties to a quest
+#
+# Needs: mono + mcs (apt: mono-devel), python3 with dnfile (pip install dnfile), and what build.sh needs.
+# Everything is looked for under deps/ in the project folder. The same environment variables as build.sh
+# point elsewhere, plus:
+#   DECAL_NEW   folder with a newer Decal.Adapter.dll to check against as well (deps/Decal/2.9.8.3)
+#   MONO_FW     a .NET 4.x framework folder, to prove the DLL also binds on the newer runtime
+#   ACE_BASE    ACE-World-16PY/Database/3-Core            (git checkout 8bcf8f5; deps/ACE-World-16PY/...)
+#   ACE_PATCHES ACE-World-16PY-Patches/Database/Patches   (git checkout f5edf9b; deps/ACE-World-16PY-Patches/...)
+#               (the folders tools/build_places.py and tools/build_quests.py read are listed at their tops)
+#   UB_DUNGEONS UtilityBelt/Resources/dungeons.csv        (dgarson/UtilityBelt 77c39a8; deps/UtilityBelt/...)
+set -e
+set -o pipefail
+cd "$(dirname "$0")/.."
+
+RUNS=${1:-10}
+REF20=${REF20:-deps/dotnet20}
+DECAL=${DECAL:-deps/Decal/2.9.7.5}
+DECAL_NEW=${DECAL_NEW:-deps/Decal/2.9.8.3}
+VVS=${VVS:-deps/VirindiViewService.dll}
+MONO_FW=${MONO_FW:-/usr/lib/mono/4.5}
+ACE_BASE=${ACE_BASE:-deps/ACE-World-16PY/Database/3-Core}
+ACE_PATCHES=${ACE_PATCHES:-deps/ACE-World-16PY-Patches/Database/Patches}
+UB_DUNGEONS=${UB_DUNGEONS:-deps/UtilityBelt/UtilityBelt/Resources/dungeons.csv}
+STAMP="ACE-World-16PY 8bcf8f5 2025-10-04 + Patches f5edf9b 2026-10-08"
+ENGINE="src/Geo.cs src/TextFit.cs src/Camera.cs src/Places.cs src/Route.cs src/Quests.cs src/Settings.cs src/Interfaces.cs src/Tracker.cs src/Engine.cs src/EngineQuests.cs src/EngineTracker.cs"
+
+echo "== 1. build"
+./build.sh
+mkdir -p build
+
+echo "== 2. engine tests ($RUNS runs)"
+mcs -nologo -warn:4 -nowarn:0219,0414 -out:build/tests.exe $ENGINE tests/Tests.cs tests/RouteTests.cs tests/RouteEngineTests.cs tests/QuestTests.cs tests/WindowTests.cs tests/TrackerTests.cs
+for i in $(seq "$RUNS"); do
+  mono build/tests.exe res/places.tsv.gz res/quests.tsv.gz | tail -1
+done
+
+echo "== 3. plugin simulation ($RUNS runs)"
+mcs -nologo -warn:4 -nowarn:0219,0414 -r:System.Xml.dll -out:build/sim.exe \
+  -resource:res/places.tsv.gz,WaypointMarker.places.tsv.gz \
+  -resource:res/quests.tsv.gz,WaypointMarker.quests.tsv.gz \
+  -resource:res/bang.png,WaypointMarker.bang.png \
+  -resource:res/question.png,WaypointMarker.question.png \
+  -resource:res/diamond.png,WaypointMarker.diamond.png \
+  -resource:res/mainView.xml,WaypointMarker.mainView.xml \
+  $ENGINE src/DecalDrawer.cs src/PluginCore.cs src/MainView.cs src/VirindiViews/Wrapper.cs tests/FakeDecal.cs tests/FakeViews.cs tests/DecalSim.cs
+for i in $(seq "$RUNS"); do
+  T=$(mktemp -d)                      # the plugin writes under Documents: give each run an empty home
+  HOME="$T" mono build/sim.exe | tail -1
+  rm -rf "$T"
+done
+
+echo "== 4. the built DLL"
+python3 -I tests/check_plugin.py out/WaypointMarker.dll . \
+  --decal "$DECAL/Decal.Adapter.dll" --decal "$DECAL_NEW/Decal.Adapter.dll" \
+  --vvs "$VVS" --framework "$REF20" --framework "$MONO_FW"
+
+echo "== 5. the place table"
+python3 -I tools/build_places.py --selftest
+if [ -d "$ACE_BASE" ] && [ -d "$ACE_PATCHES" ] && [ -f "$UB_DUNGEONS" ]; then
+  T=$(mktemp -d)
+  python3 -I tools/build_places.py "$ACE_BASE" "$ACE_PATCHES" "$UB_DUNGEONS" "$T/places.tsv" --stamp "$STAMP"
+  gzip -dc res/places.tsv.gz | cmp - "$T/places.tsv"
+  gzip -9n < "$T/places.tsv" | cmp - res/places.tsv.gz
+  echo "  rebuilt from the ACE world database: identical to res/places.tsv.gz ($(grep -vc '^#' "$T/places.tsv") rows)"
+  rm -rf "$T"
+else
+  echo "  (ACE world database not found here: rebuild check skipped)"
+fi
+
+echo "== 6. the quest table"
+python3 -I tools/build_quests.py --selftest
+if [ -d "$ACE_BASE" ] && [ -d "$ACE_PATCHES" ]; then
+  T=$(mktemp -d)
+  python3 -I tools/build_quests.py "$ACE_BASE" "$ACE_PATCHES" "$T/quests.tsv" --stamp "$STAMP" --flags "$T/flags.tsv" 2>&1 | tail -3
+  gzip -dc res/quests.tsv.gz | cmp - "$T/quests.tsv"
+  gzip -9n < "$T/quests.tsv" | cmp - res/quests.tsv.gz
+  echo "  rebuilt from the ACE world database: identical to res/quests.tsv.gz ($(grep -c '^Q' "$T/quests.tsv") quests)"
+  # the quest tracker reads what the server prints about these same flags: every one of them through its rules
+  mono build/tests.exe --stock "$T/flags.tsv" res/quests.tsv.gz | tail -5
+  rm -rf "$T"
+else
+  echo "  (ACE world database not found here: rebuild check skipped)"
+fi
+
+echo "== all passed"

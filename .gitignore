@@ -1,0 +1,15 @@
+# build output
+/build/
+/out/
+
+# scratch data from the table tools
+/data/
+
+# what the build and the tests need: see deps/README.md
+/deps/*
+!/deps/README.md
+
+*.pdb
+*.swp
+.DS_Store
+Thumbs.db

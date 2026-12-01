@@ -1,0 +1,103 @@
+<?xml version="1.0"?>
+<view icon="28630" title="Waypoint" width="520" height="360">
+  <control progid="DecalControls.Notebook" name="nbMain">
+
+    <page label="Main">
+      <control progid="DecalControls.FixedLayout" clipped="">
+        <control progid="DecalControls.StaticText" name="lblTarget" left="8" top="6" width="504" height="16" text="No waypoint" />
+        <control progid="DecalControls.StaticText" name="lblDistance" left="8" top="24" width="504" height="16" text="" />
+        <control progid="DecalControls.PushButton" name="btnSel" left="8" top="46" width="164" height="20" text="Mark selected" />
+        <control progid="DecalControls.PushButton" name="btnHere" left="177" top="46" width="165" height="20" text="Mark here" />
+        <control progid="DecalControls.PushButton" name="btnClear" left="347" top="46" width="165" height="20" text="Clear" />
+        <control progid="DecalControls.Edit" name="txtFind" left="8" top="74" width="430" height="18" text="" />
+        <control progid="DecalControls.PushButton" name="btnFind" left="444" top="73" width="68" height="20" text="Find" />
+        <control progid="DecalControls.List" name="lstResults" left="8" top="98" width="504" height="214">
+          <column progid="DecalControls.TextColumn" name="colName" fixedwidth="270" />
+          <column progid="DecalControls.TextColumn" name="colWhere" fixedwidth="152" />
+          <column progid="DecalControls.TextColumn" name="colDist" fixedwidth="46" />
+        </control>
+      </control>
+    </page>
+
+    <page label="Quests">
+      <control progid="DecalControls.FixedLayout" clipped="">
+        <control progid="DecalControls.StaticText" name="lblQuest" left="8" top="6" width="504" height="16" text="No quest" />
+        <control progid="DecalControls.StaticText" name="lblQuestStep" left="8" top="24" width="504" height="16" text="" />
+        <control progid="DecalControls.StaticText" name="lblQuestStep2" left="8" top="42" width="504" height="16" text="" />
+        <control progid="DecalControls.PushButton" name="btnQuestBack" left="8" top="64" width="96" height="20" text="Back" />
+        <control progid="DecalControls.PushButton" name="btnQuestNext" left="109" top="64" width="96" height="20" text="Next" />
+        <control progid="DecalControls.PushButton" name="btnQuestSteps" left="210" top="64" width="96" height="20" text="Steps" />
+        <control progid="DecalControls.PushButton" name="btnQuestResume" left="311" top="64" width="96" height="20" text="Resume" />
+        <control progid="DecalControls.PushButton" name="btnQuestClear" left="412" top="64" width="100" height="20" text="Clear" />
+        <control progid="DecalControls.Edit" name="txtQuest" left="8" top="92" width="430" height="18" text="" />
+        <control progid="DecalControls.PushButton" name="btnQuestFind" left="444" top="91" width="68" height="20" text="Find" />
+        <control progid="DecalControls.List" name="lstQuests" left="8" top="116" width="504" height="196">
+          <column progid="DecalControls.TextColumn" name="colQuest" fixedwidth="388" />
+          <column progid="DecalControls.TextColumn" name="colQuestInfo" fixedwidth="86" />
+        </control>
+      </control>
+    </page>
+
+    <page label="Tracker">
+      <control progid="DecalControls.FixedLayout" clipped="">
+        <control progid="DecalControls.StaticText" name="lblTrackFind" left="8" top="8" width="46" height="16" text="Search:" />
+        <control progid="DecalControls.Edit" name="txtTrack" left="56" top="6" width="382" height="18" text="" />
+        <control progid="DecalControls.PushButton" name="btnTrackRefresh" left="444" top="5" width="68" height="20" text="Refresh" />
+        <control progid="DecalControls.Notebook" name="nbTrack" left="8" top="30" width="504" height="262">
+          <page label="Timed">
+            <control progid="DecalControls.FixedLayout" clipped="">
+              <control progid="DecalControls.List" name="lstTimed" left="0" top="2" width="504" height="242">
+                <column progid="DecalControls.TextColumn" name="colTimedName" fixedwidth="305" />
+                <column progid="DecalControls.TextColumn" name="colTimedStatus" fixedwidth="50" />
+                <column progid="DecalControls.TextColumn" name="colTimedLeft" fixedwidth="62" />
+                <column progid="DecalControls.TextColumn" name="colTimedGo" fixedwidth="44" />
+              </control>
+            </control>
+          </page>
+          <page label="KillTask">
+            <control progid="DecalControls.FixedLayout" clipped="">
+              <control progid="DecalControls.List" name="lstKillTask" left="0" top="2" width="504" height="242">
+                <column progid="DecalControls.TextColumn" name="colKillName" fixedwidth="275" />
+                <column progid="DecalControls.TextColumn" name="colKillStatus" fixedwidth="60" />
+                <column progid="DecalControls.TextColumn" name="colKillCount" fixedwidth="76" />
+                <column progid="DecalControls.TextColumn" name="colKillGo" fixedwidth="50" />
+              </control>
+            </control>
+          </page>
+          <page label="Once">
+            <control progid="DecalControls.FixedLayout" clipped="">
+              <control progid="DecalControls.List" name="lstOnce" left="0" top="2" width="504" height="242">
+                <column progid="DecalControls.TextColumn" name="colOnceName" fixedwidth="332" />
+                <column progid="DecalControls.TextColumn" name="colOnceStatus" fixedwidth="60" />
+                <column progid="DecalControls.TextColumn" name="colOnceWhen" fixedwidth="76" />
+              </control>
+            </control>
+          </page>
+        </control>
+        <control progid="DecalControls.StaticText" name="lblTrack" left="8" top="296" width="504" height="16" text="No list yet: click Refresh, or type /myquests in chat." />
+      </control>
+    </page>
+
+    <page label="Options">
+      <control progid="DecalControls.FixedLayout" clipped="">
+        <control progid="DecalControls.CheckBox" name="chkIcon" left="8" top="8" width="110" height="18" text="Quest icon:" checked="true" />
+        <control progid="DecalControls.Choice" name="cmbIcon" left="122" top="8" width="170" height="18" />
+        <control progid="DecalControls.CheckBox" name="chkDiamond" left="8" top="32" width="504" height="18" text="Diamond at the exact spot" checked="true" />
+        <control progid="DecalControls.CheckBox" name="chkArrow" left="8" top="54" width="504" height="18" text="Arrow over my head that points at it" checked="true" />
+        <control progid="DecalControls.CheckBox" name="chkLabel" left="8" top="76" width="504" height="18" text="Name and distance" checked="true" />
+        <control progid="DecalControls.CheckBox" name="chkYards" left="8" top="98" width="504" height="18" text="Yards instead of meters" checked="false" />
+        <control progid="DecalControls.CheckBox" name="chkClick" left="8" top="120" width="504" height="18" text="Clicking coordinates in chat marks them" checked="true" />
+        <control progid="DecalControls.CheckBox" name="chkRoutes" left="8" top="142" width="504" height="18" text="Fast way to far targets: portals and recalls" checked="true" />
+        <control progid="DecalControls.CheckBox" name="chkTrackSend" left="8" top="164" width="504" height="18" text="Quest tracker: Refresh sends /myquests for me" checked="true" />
+        <control progid="DecalControls.StaticText" name="lblSize" left="8" top="194" width="110" height="16" text="Size: 100%" />
+        <control progid="DecalControls.PushButton" name="btnSmaller" left="122" top="191" width="80" height="20" text="Smaller" />
+        <control progid="DecalControls.PushButton" name="btnBigger" left="208" top="191" width="84" height="20" text="Bigger" />
+        <control progid="DecalControls.PushButton" name="btnTest" left="8" top="222" width="138" height="20" text="Show test row" />
+        <control progid="DecalControls.PushButton" name="btnStatus" left="154" top="222" width="138" height="20" text="Status in chat" />
+        <control progid="DecalControls.StaticText" name="lblHint1" left="8" top="256" width="504" height="16" text="In chat: /wp Emily Yarow, /wp find blacksmith, /wp 24.9N 48.5E, /wp save," />
+        <control progid="DecalControls.StaticText" name="lblHint2" left="8" top="274" width="504" height="16" text="/wp quest rynthid, /wp quest next, /wp tracker, /wp route, /wp clear, /wp help" />
+      </control>
+    </page>
+
+  </control>
+</view>

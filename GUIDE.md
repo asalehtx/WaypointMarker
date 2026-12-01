@@ -1,0 +1,244 @@
+# WaypointMarker guide
+
+The details behind [README.md](README.md): how quests, the quest tracker, the marker and the routes work, what they go by, and where they stop.
+
+- [Quests, start to finish](#quests-start-to-finish)
+- [The quest tracker](#the-quest-tracker)
+- [Refresh, and the one thing this plugin sends](#refresh-and-the-one-thing-this-plugin-sends)
+- [How the marker behaves](#how-the-marker-behaves)
+- [The fast way](#the-fast-way)
+- [Dungeons](#dungeons)
+- [What it knows](#what-it-knows)
+- [If something's wrong](#if-somethings-wrong)
+
+## Quests, start to finish
+
+Type `/wp quest` and a word or two: part of the quest's name, the NPC, the item or the monster. One match starts right away. Several get listed; click one, or `/wp quest 2` for the second.
+
+```
+/wp quest polar ursuin kill
+
+[WP] Quest: Polar Ursuin kill task (Mariabella Varanese). Level 50+. Reward:
+     22,500,000 xp; a title; Polar Ursuin Pounder Plaque. Again after 20 hours.
+[WP] 1. Talk to Mariabella Varanese to start
+[WP] 2. Kill 25 Polar Ursuin
+[WP] 3. Go back to Mariabella Varanese
+[WP] Step 1 of 3: Talk to Mariabella Varanese to start. At 95.6N 56.3W.
+```
+
+The marker goes on the first step, with the fast way there like any waypoint. Its upper line is the step ("Talk to Mariabella Varanese to start"). When the step is done it moves to the next one and says so in chat, until the last step.
+
+### What ticks a step off
+
+Only ever something the game shows you anyway:
+
+- **A hand-in:** the game's own line, "You give Ivory Crafter Ursuin Fang." (or "You allow ... to examine your ...").
+- **Talking to an NPC:** the answer the server's data has for that step. "Come back tomorrow" is a different answer, so that doesn't count. Nearly every talk step has its answer on record (1,587 of 1,596). One without ticks off when that NPC tells you anything at all.
+- **A kill task:** "You have killed 7 Polar Ursuins! You must kill 25 to complete your task." puts "(7 of 25)" on the marker, and "Your task is complete!" moves on. Other tasks' kills are not counted.
+- **Getting an item** (loot it, pick it up, open a chest, buy it, make it): it's in your pack. The pack is looked at once a second while such a step is up. If you carry the item already when the step comes up, the step is passed over.
+- **A portal step:** you went through it.
+- **Nothing to go by** (use a lever, kill a boss that says nothing, open a chest that has a timer of its own): the plugin says so when you get there. `/wp quest next` moves on.
+
+And by hand, any time:
+
+```
+/wp quest next       this step is done, on to the next
+/wp quest back       one step back
+/wp quest steps      the list again, with where you are
+/wp quest where      every place this step can be done at; "where 2" picks
+                     the second instead of the nearest
+/wp quest clear      drop the quest (/wp quest stop does the same)
+/wp quest            with a quest picked: shows it, or brings its marker back
+```
+
+Marking something else puts the quest on hold. Nothing is lost: `/wp quest` puts the marker back on the step you were at. `/wp clear` takes the marker away and leaves the quest on hold; `/wp clear` again drops the quest. The quest and its step are kept per character and come back when you log in.
+
+Drop rates are in the step when the data has them ("drops about 1 in 33"). "The nearest of 6 places" is nearest by straight line (to the way in, for a dungeon); the fast route is then worked out to that one place. `/wp quest where` lists the others.
+
+### Where the quests come from
+
+There are 8,172 of them, worked out by a program (`tools/build_quests.py`) from the same ACE world database the place table comes from: 6,908 hand-ins, 274 kill tasks, 368 tasks an NPC gives and rewards, 280 things in the world that hand something out when you use them, and 342 things with a timer of their own (a boss's drop, a chest, a key on the ground).
+
+The server runs small scripts on every NPC and object: "if you have this flag and five of that item, take them, give 5,000 xp and that sword". The program walks every script down every branch. A branch that ends in a reward is a quest; what the branch asked for on the way is what the quest needs. A flag is traced back to whatever sets it (another NPC, a kill, a lever in a dungeon), an item to where it comes from (the ground, a chest and its key, a monster, a shop, another NPC, a recipe), a few levels deep. That gives the steps and their order. The places come from where the server puts things: an NPC's exact spot, and for monsters the thickest spawn areas, a few hundred meters apart.
+
+So it is a program's reading of the data, not a walkthrough somebody wrote. What that means in practice:
+
+- It knows who, what and where. It doesn't know how to get through a dungeon, which lever opens which door, or that a boss needs a group.
+- A quest is named for what it is: "Ursuin Fang for Ivory Crafter", "Polar Ursuin kill task (Mariabella Varanese)", "Aun Akuarea: Tasty Pudding". Where an NPC hands out one of the game's quest contracts on the way, the quest carries the contract's name ("Kill: Rynthid Minions (Marcus)"). Search by the NPC, the item or the monster and you'll find it.
+- Long story chains come out long, and sometimes in an odd order. 358 are longer than the program follows (14 steps): those say "This one is a long chain" and may start partway in. In 738 a step has no place or no known source; the step says so in words ("the data doesn't say where it comes from").
+- "Again after 20 hours" is the quest's rule, not your clock. Your own timers are on the Tracker tab.
+- A hand-in step ticks off when the NPC takes the item, before the NPC answers. If the answer is that you're too early and the item comes back, the plugin doesn't know.
+- A few things scripts ask for aren't flags or items. Society rank and player killer status are listed as a step ("Be a Knight of the Radiant Blood"). Others (a trained skill, a title count) are not.
+- Rewards are the stock numbers. A server may change them.
+- It is stock Asheron's Call. A server's own quests and NPCs aren't in the data, so they aren't here. For those, `/wp sel` and `/wp save` still work.
+
+## The quest tracker
+
+The window's Tracker tab has a search box, a Refresh button, and three tabs with your own quests on them.
+
+```
+Timed      everything you can do again. "Ready" in green, or "On timer"
+           with the time left, counting down. What is waiting comes first,
+           the soonest on top; then what is ready, by name.
+KillTask   your kill tasks: "In progress, 12 of 50", or "Complete, 50 of
+           50" in green (go hand it in), and plain kill counts.
+Once       what you can do one time only, or a set number of times: "Done"
+           and the day, or "3 of 7".
+```
+
+Every row is the quest's name, its status, and the time left or the count.
+
+### Where the list comes from
+
+The server has a command, `/myquests`, that prints every quest flag of your character in chat: its name, how often you solved it, when last, and its timer. Click Refresh (or type `/myquests` yourself) and the tracker reads the answer. One line says when it has it:
+
+```
+[WP] Tracker: 412 quests. Timed 38 (5 on timer), KillTask 2, Once 372.
+```
+
+If UtilityBelt is loaded you may never have to: UtilityBelt asks for `/myquests` by itself at every login (unless you turned that off) and hides the answer, and the tracker reads along all the same. The list is also kept in a file per character, so the next login has it at once, timers still counting.
+
+### Search
+
+Type in the box and all three tabs are filtered while you type. Every word has to be in the quest's name, its flag or the server's description. A status works too: "ready" shows what is ready, and so do "on timer", "done", "complete" and "in progress". The line under the tabs counts the hits on each tab and says how old the list is:
+
+```
+"drudge": Timed 0, KillTask 1, Once 1. Listed 12 min ago.
+```
+
+### Kill counts keep up on their own
+
+When the game says "You have killed 13 Drudge Raveners! You must kill 50 to complete your task.", that task's row goes to 13 of 50. That only happens when exactly one kill task on your list can be meant (the number to kill is its own and the monster's name is in the flag). If two could be, the next Refresh sets it right.
+
+### A click on a row
+
+Chat says all there is to know about it:
+
+```
+[WP] Wait time to receive rewards for Aerbax Citadel [aerbaxcompletedwait]:
+on a timer, 19h 0m left (ready Mar 3, 7:00 PM). Solved 3 times, last
+Mar 2, 11:00 PM. Again after 20 hours.
+```
+
+### The buttons: Restart, Hand in, Waypoint
+
+Where the plugin knows the quest a row belongs to, the row ends in a gold word. Click it and the quest starts in the plugin, the way `/wp quest` starts one: its steps in chat, the marker on the step. A click anywhere else on the row still only says the row's details.
+
+- **Restart** (Timed tab): on a row that says "Ready". The quest starts at its first step.
+- **Hand in** (KillTask tab): on a kill task whose kills are done ("Complete"). The quest starts at the step after the killing: back to the NPC.
+- **Waypoint** (KillTask tab): on a kill task that is still under way ("In progress" or "Counting"). The marker goes to what the task has you kill, with your count on it: "Kill 6 Rynthid Crystal (0 of 6)". The count moves with every kill, on the marker and in the row. After the last kill the marker goes back to the NPC by itself, and the button turns into Hand in.
+
+The plugin still presses nothing in the game. A button starts the quest in the plugin: it says the steps and points the marker. Talking to the NPC is yours.
+
+Things to know:
+
+- **Where Waypoint points.** A boss, or anything else that stands in one place: that place. Monsters that spawn over a wide area: the middle of where they spawn thickest. That can be some way from one that stands right next to you. Within 60 m of it chat says "Rynthid Crystal spawn around here." Where a step has several places the marker takes the nearest, and `/wp quest where` lists them.
+- **It is the task's quest, started at its kill step.** So it takes the place of a quest you were following, `/wp quest clear` drops it, and `/wp clear` takes the marker away and leaves the quest on hold.
+- **"Ready" means the quest, not just the row.** There is no Restart when the quest has another timer of its own on your list that is still running, when it is done for good, or when you are on it already (a kill task you took again has its counter on the KillTask tab).
+- **A timer that several quests share.** The click lists them, in chat and on the Quests tab, and you pick. Where the same errand exists in all three societies, the plugin looks on your list for "Is a member of ..." and offers yours.
+- **A button comes and goes by itself:** when a timer runs out or the last kill is counted, and when the next list says the quest is on its timer again.
+
+Which rows can have one, on the stock server data:
+
+- 1,863 of the 2,355 timers have a quest on record, about 8 in 10. For 1,453 of them the button starts one quest, for 396 it lists up to eight, for 14 the list is longer.
+- 174 of the 181 kill counters are tied to a kill step, and every one of those steps has a place. 145 start one task; 29 list the tasks that count on that counter (the same task from each society's NPC, mostly).
+- No button: 492 timers that the data doesn't tie to anything a marker could point at, a server's own quests, and everything on the Once tab (done is done).
+
+Things that have a timer and belong to no quest in particular (a boss's drop you can loot once a day, a chest that opens once a week, a key lying in a dungeon) each have a short quest of their own, named after the thing: "Legendary Key from Geraine", "Runed Chest (Locked Mid Holtburg Ruin)". Restart takes you there, and `/wp quest` finds them too.
+
+### Names, and flags that count nothing
+
+A row is called by the server's description of the flag, without the "Player has" that half of them start with. Where the description says nothing ("quest timer" is the description of 348 flags) or two of your flags share one, the row shows the flag's own name instead: the one metas and UtilityBelt go by. The click line always has both.
+
+Some flags don't count anything: the server keeps one bit in them for each thing you have done, and their "limit" is every bit set. Those rows read "4 of 21": marks set, of marks there are. A click on the row says the server's own number too. A counter whose limit is in the millions reads "Counting, 3 times".
+
+## Refresh, and the one thing this plugin sends
+
+A click on Refresh (or `/wp tracker refresh`) sends `/myquests`, once. The answer is kept out of your chat window, because the tracker shows it. A second click while the answer is on its way sends nothing more.
+
+That is all the plugin ever sends. Nothing at login, nothing on a timer, nothing without your click, and never anything but `/myquests`.
+
+Don't want that? Untick "Quest tracker: Refresh sends /myquests for me" on the Options tab (or `/wp tracker send off`). Refresh then only tells you to type `/myquests` yourself, and the plugin sends nothing at all. The switch is kept per character.
+
+What the tracker can't do:
+
+- It knows what `/myquests` last printed. Hand in a quest and its timer shows after the next Refresh. The line under the tabs says how old the list is. (Kill counts are the exception, see above.)
+- Some servers have `/myquests` switched off. The tab then says "This server has /myquests turned off", and there is nothing to list.
+- Timers go by your PC's clock against the server's time stamps. A PC clock that is five minutes off moves every timer by five minutes.
+- Which tab a flag lands on is a rule, not something the server says: Timed is anything you can do again, with a wait or without. KillTask is a flag with no wait whose name or description says it counts kills. Once is the rest. Run over all 4,237 quest flags of the stock server data, the rule puts 180 of the 181 real kill counters on the KillTask tab. A server's own flags may land oddly; an issue saying which helps.
+
+## How the marker behaves
+
+- Within 60 m of the camera the marker stands on the real spot, 2.2 m above the ground there (over an NPC's head).
+- Farther away it would shrink to a dot, so it's pulled in to 60 m along the camera's line of sight to the target. It floats a little above the horizon so a rise in the ground doesn't bury it. The distance on the label is always the real one, from you. Within 200 m the label adds "12 m up" or "8 m down" when the spot is on another level.
+- It keeps one size on screen, near or far, zoomed in or out, and stands flat to the screen. (Without the camera: sizes assume the camera sits 10 m behind you, and parts face the camera's position, which leans them a little when they're off to the side.)
+- The camera can be anywhere: close behind you, or zoomed out hundreds of meters overhead looking straight down. The marker is laid out for the view you have.
+- It stays on screen. A spot that is off the screen, or so close to the top or the side that the label would be cut off, gets its marker at the edge of the screen in that direction. Behind you counts as down. Low on the screen it stops above the chat and the bars. (Without the camera there is no way to know what's on screen, so the marker only shows when the spot does.)
+- The marker is part of the 3D scene. Walls and hills can hide it. That's what the arrow over your head is for. A marker waiting at the edge of the screen stands short of the ground and, indoors, within 6 m of the camera, so less gets in front of it.
+- "You're at <name>." shows once when you get within 3 m. Inside 4 m the name and the distance are put away; the icon and the diamond stay.
+- A spawn area has no exact spot and no height on record. Its marker stands at your own height in the middle of the area, and chat says "<monster> spawn around here." when you're within 60 m of it.
+- The waypoint, the quest and all settings are kept per character and come back at login.
+
+Decal doesn't tell plugins where the camera is. The game client keeps it in memory, and the plugin reads it there: one pointer and 256 bytes, and it only reads. If what it reads doesn't add up, the marker works without the camera, and `/wp status` says which it is.
+
+## The fast way
+
+- Marked something far: the way is said once ("Fastest way to Emily Yarow: about 1 min"), the marker stands on the next step, the label counts the steps. Each step done gets one line in chat. A quest step gets the fast way like anything else you mark.
+- The way is looked at again twice a second and after every trip through portal space. The marker only moves to another way when that one is clearly better (15% and 15 seconds), so it doesn't hop about while you run. When it does, chat says so in two lines: the new way in short, and its first step.
+- If you never take the route and get close on foot, the marker goes back to the target: "From here it's quicker on foot."
+- A recall step you don't want (no components, the PK timer): `/wp route skip`.
+- The times are estimates: straight lines with a bit added, 8 seconds for a portal, 12 for a recall spell, 20 for /ls. They are there to pick the better route, not to time you.
+- It doesn't know hills, walls or rivers, only land and sea by the landblock (192 m). It doesn't know quests you've done, your allegiance or your house.
+
+The plugin learns where your recalls land and which portals a server has by watching: your /ls, your ties, the portals you walk through. `/wp route`, `/wp recalls` and `/wp portals` show what it has. It is strict about what it believes, so one odd moment can't teach it something wrong: a recall is called off only by the game's own words for it, counts only from where you called it, and a portal trip counts only if you walked in.
+
+## Dungeons
+
+A dungeon sits in its own corner of the map, so a marker can't point "into" it from outside. With routes on, the way into a dungeon is just a route: run to the portal, then to the target inside, through another dungeon first if need be. Inside a dungeon with the target outside, the first step is the way out (the dungeon's exit portal, or a recall).
+
+Where there is no route to go by (routes off, or no portal that's open to you leads there: the only way in has a level limit you don't meet, say), it works like this:
+
+- Target inside a dungeon, you outside: the marker goes on the way in (the portal on the surface) and chat says which portal, and what you pass through first if it's a dungeon inside a dungeon.
+- You step inside: the marker moves onto the target.
+- No way in on record: no marker until you're inside. Chat says so.
+- You're in a different dungeon: no marker until you leave.
+
+Inside a dungeon the marker points straight at the spot, through the walls. The corridors are yours to find.
+
+## What it knows
+
+```
+3,751 NPC and vendor spots (2,015 different names), with their jobs
+4,484 portals, with the spot each one drops you on. 3,602 can be planned
+      with: 2,599 open to anyone, 883 with a level limit, 340 that need a
+      quest flag (220 have both). The other 882 are no use for travel:
+      destroyed town portals, floor traps, ones closed to ordinary players.
+  255 lifestones
+   50 recall spells that always land on the same spot
+   50 towns
+1,755 dungeons, 1,014 of them by name; a way in on record for 746
+      which of the map's 65,025 landblocks are land (36,473), in 43 landmasses
+8,172 quests, in 25,255 steps, done at 4,989 different NPCs, monsters,
+      chests, portals and things on the ground, with 11,328 places for them.
+      For 13,337 steps the table has a piece of what the game says when the
+      step goes through.
+```
+
+This comes from the ACE world database (ACE-World-16PY plus its patches up to October 2026), the same data stock ACE servers run on. Things to know:
+
+- A server's own additions and changes aren't in it. Use `/wp sel` on an NPC once, then `/wp save`, and it's yours from then on. A server's own portals are learned as you walk through them.
+- The database has no terrain. Land and sea come from its table of wilderness spawns: a landblock where something spawns, or where anything stands outdoors, is land. For the same reason wilderness spawn areas have no height.
+- NPCs the server only spawns during an event (holidays, story events) are left out of the place table. For quests, an event that some script in the game can start (a lever that calls a boss) counts as possible.
+- Town criers, collectors and a few others are spawned by the server near a fixed spot. They're listed at that spot and may stand a step or two away.
+
+The quest table is 680 KB of the 1.1 MB DLL. It is only read the first time you ask for a quest or click a tracker button, which takes a moment (about a quarter of a second on the PC it was measured on). The tracker reads only the table's first lines when it makes its lists, which is quick.
+
+## If something's wrong
+
+`/wp status` prints what's marked, what the camera reader found, what the routes go by, the quest and what it's waiting for, which parts Decal made and how they're turned, and the last drawing error. `errors.txt` (in `Documents\Asheron's Call\WaypointMarker\`) has the details.
+
+- If the route code itself ever trips over something, it switches itself off, says so once, and the marker carries on without routes. `/wp status` then starts its routes line with "Routes: off after an error". A new waypoint, any setting change or `/wp route on` makes it try again.
+- If the quest table can't be read out of the DLL, `/wp quest` says so and everything else works as before.
+- If the tracker stays empty: `/wp status` has a "Tracker:" line that says whether a list was ever read and whether the server refused. The server's own answer to `/myquests` in your chat window says the rest.
+
+`/wp test` draws a row of samples of every part 12 m ahead of you. A screenshot of that row says the most about a drawing problem.

@@ -1,0 +1,237 @@
+# WaypointMarker
+
+A Decal plugin for Asheron's Call that floats a 3D marker over where you need to go: a quest icon over the target, its name and the distance, and an arrow over your own head that points the way.
+
+Type a name and it knows the place. When the place is far away, it shows the fast way there by portal and recall. Pick a quest and it walks you through it, step by step. Its window lists your own quest timers and kill tasks.
+
+It shows you things, and that is all it does. It never moves your character, never presses a key and never casts a spell.
+
+## Built on ACE
+
+Everything WaypointMarker knows about the world comes from the [ACEmulator (ACE)](https://github.com/ACEmulator/ACE) project.
+
+- Its place table and its quest table are worked out from ACE's world database: [ACE-World-16PY](https://github.com/ACEmulator/ACE-World-16PY) with [ACE-World-16PY-Patches](https://github.com/ACEmulator/ACE-World-16PY-Patches).
+- How a server behaves (what it says in chat when a recall starts, how a quest flag counts, what `/myquests` prints) was read in ACE's server code.
+
+ACE publishes that work under the GNU Affero General Public License, version 3, and this plugin is under the same license. Without the ACE team's years of work there would be nothing for the marker to point at. Thank you.
+
+WaypointMarker is its own project. It is not part of ACE, and the ACE team has not reviewed or endorsed it. [NOTICE.md](NOTICE.md) lists every source and its terms.
+
+## What it does
+
+- **Marks a spot in the 3D world.** `/wp Emily Yarow`, `/wp blacksmith`, `/wp mage academy`, map coordinates, whatever you have selected, or where you stand. The marker is a quest icon (a gold "!" by default), a small gold diamond at the exact spot, the name, and under it the distance. An arrow over your own head points at it, for when it's behind you or behind a hill.
+- **Shows the fast way.** When the target is far, it plans the trip over portals, recalls and lifestones, says it once in chat, and puts the marker on the next step.
+- **Walks you through quests.** `/wp quest polar ursuin` finds the quest, lists its steps, and moves the marker from step to step as you do them.
+- **Tracks your quests.** The Tracker tab lists your own quest flags the way the server reports them: timers that are still running and for how long, kill tasks and their counts, and what you have done for good. A quest that is ready again has a **Restart** button, a finished kill task has **Hand in**, and a kill task you are on has **Waypoint**, which marks where its monsters are.
+
+[GUIDE.md](GUIDE.md) has the details. [CHANGELOG.md](CHANGELOG.md) has what each version added.
+
+## Works on any server
+
+WaypointMarker is not tied to one server. It is a Decal plugin, so it runs wherever your game runs with Decal. Start the game through ThwargLauncher with Decal turned on, and the plugin loads on whichever server you log in to.
+
+Settings, saved places and learned portals are kept per server and per character, so several servers and several characters don't mix.
+
+Two things depend on the server:
+
+- **What it knows out of the box is the stock ACE world.** A server's own NPCs, portals and quests are not in its tables. Mark such an NPC once with `/wp sel`, keep it with `/wp save`, and it's yours from then on. A server's own portals are learned as you walk through them.
+- **The quest tracker reads what the server prints for `/myquests`.** Where a server has that command switched off, the Tracker tab says so, and everything else works as usual.
+
+It has been run in the game on an ACE server. Routes, quest steps and the tracker go by ACE's wording in chat.
+
+## Install
+
+You need the Asheron's Call client with [Decal](https://www.decaldev.com/) 2.9.7.x or 2.9.8.x. Virindi View Service is optional: the window uses it when it's loaded, and a plain Decal window when it isn't. No other plugin is needed, and it doesn't touch any other plugin.
+
+1. Download `WaypointMarker-1.8.zip` from the [Releases](https://github.com/asalehtx/WaypointMarker/releases) page.
+2. Right-click the zip > Properties > check **Unblock** > OK. Then extract it.
+3. Put `WaypointMarker.dll` in a folder where it can stay.
+4. Close the game. In the Decal agent: **Add** > **Browse** > pick `WaypointMarker.dll`. Leave the box next to it checked.
+5. Start the game with Decal (ThwargLauncher does that for you) and log in.
+6. Type `/wp help`.
+
+To upgrade: close the game, put the new `WaypointMarker.dll` over the old one, start the game. Your settings, the marked spot, the quest you're on, saved places, recalls and learned portals carry over.
+
+## First steps
+
+```
+/wp Emily Yarow          mark an NPC by name
+/wp blacksmith           or by job
+/wp mage academy         a town, a dungeon, a portal
+/wp sel                  mark what you have selected
+/wp clear                take the marker away
+
+/wp quest polar ursuin   find a quest and start it
+/wp quest next           this step is done, on to the next
+
+/wp tracker              your quest timers and kill tasks, in short
+/wp help                 everything else
+```
+
+The window (a "Waypoint" entry in Decal's bar, or in Virindi's) has the same things on four tabs: Main, Quests, Tracker and Options.
+
+## What it does to your game, and what it doesn't
+
+- It never moves your character, never presses a key and casts nothing.
+- **It sends one thing to the server, and only when you click for it:** the chat command `/myquests`, once, when you click the tracker's Refresh (or type `/wp tracker refresh`). Nothing at login, nothing on a timer, nothing else, ever. Untick "Quest tracker: Refresh sends /myquests for me" on the Options tab (or `/wp tracker send off`) and it sends nothing at all.
+- It reads what the game shows you anyway: the chat lines going by, which spells you start casting, the portals Decal sees around you, and what Decal says is in your pack. Your chat is never changed. The only thing kept out of it is the answer to a `/myquests` the plugin sent itself, because the tracker shows that.
+- It reads where the game's camera is from the client's own memory: one pointer and 256 bytes, read only. That is how the marker stands flat to your screen at any zoom. `/wp camera off` turns the reading off, and the marker then works without it.
+- It draws with Decal's D3DService, the same service other plugins draw with.
+
+## Commands
+
+```
+/wp <name>                 mark the best match: NPC, vendor, town, dungeon, portal
+                           or a place you saved. A job works too: /wp healer
+/wp find <text>            list matches, best first. Click one to mark it.
+/wp here [name]            mark where you stand
+/wp sel                    mark what you have selected (works for anything the
+                           table doesn't know, like a server's own NPCs)
+/wp 24.9N 48.5E [height] [name]             mark map coordinates
+/wp 0xBC9E0100 9.52 108.19 70.0 [name]      mark an exact spot (a pasted /loc works)
+/wp clear                  remove the marker (a quest goes on hold). With
+                           nothing marked: drop the quest that is left
+
+/wp quest <text>           find a quest by name, NPC, item or monster. One match
+                           starts; several are listed (click, or /wp quest 2)
+/wp quest find <text>      only list
+/wp quest                  show the quest you're on, or bring its marker back
+/wp quest next | back      this step is done / one step back
+/wp quest steps            the steps, with where you are
+/wp quest where [n]        the places this step can be done at; n picks one
+/wp quest again            put the marker back on the quest after marking
+                           something else
+/wp quest clear            drop the quest (/wp quest stop too). With no
+                           quest picked: empty the list of quests found
+                           (/wp q is short for /wp quest)
+
+/wp tracker                how many of your quests are listed, how old the list
+                           is, and which timer runs out next (/wp track too)
+/wp tracker <text>         look quests up: every word in the name, the flag or
+                           the description, or a status ("ready", "on timer")
+/wp tracker refresh        what the Refresh button does: sends /myquests and
+                           reads the answer (with sending switched off it
+                           says how the list is filled instead)
+/wp tracker send on | off  may Refresh send /myquests for you (on as it comes)
+/wp tracker clear          forget the list (Refresh or /myquests brings it back)
+/myquests                  not the plugin's command but the server's: it prints
+                           your quest flags, and the tracker reads them
+
+/wp save [name]            keep the marked spot under a name
+/wp forget <name>          drop a saved place
+/wp places                 list saved places (click one)
+
+/wp route                  say the fast way again, from the step you're on
+/wp route on | off         fast routes for far targets (on), or always straight
+                           at the target (off)
+/wp route skip             leave out the step in front of you: a portal is taken
+                           off the routes on this server, a recall until you
+                           log off
+/wp route unskip           put back everything you skipped
+/wp recalls                where your recalls land, as far as the plugin saw
+/wp recall <which> here    set one by hand to where you stand. <which> is ls,
+                           house, market, hometown, mansion, spell (Lifestone
+                           Recall), primary, secondary or portal
+/wp recall <which> forget  drop one
+/wp portals                the portals learned on this server
+/wp portals forget <n>     drop one of them (or: all)
+
+/wp icon bang | question | contract | off
+/wp diamond | arrow | label | shadow  on | off
+/wp camera on | off        go by the game's real camera (on), or lay the marker
+                           out without it (off)
+/wp pin on | off           keep the marker on screen when the spot is off it
+                           (needs the camera)
+/wp size 50-300            size of everything, in percent
+/wp range 20-200           how far out a far-away target is drawn, in meters
+/wp yards | meters
+/wp click on | off         clicking coordinates in chat marks them (the links
+                           UtilityBelt and GoArrow make)
+/wp test | test off        a row of samples of every part, 12 m ahead
+/wp status                 what's marked, what's drawn, the quest, any errors
+/wp help
+```
+
+## The window
+
+- **Main:** what's marked and how far, Mark selected / Mark here / Clear, a search box and a list. Click a row to mark it. On a route, the second line names the step: "1 of 3: Portal to Town Network, 86 m north".
+- **Quests:** the quest and the step you're on, Back / Next / Steps / Resume / Clear, a search box, and a list of quests with their level and number of steps. Click a row to start it.
+- **Tracker:** a search box and Refresh, then three tabs (Timed, KillTask, Once) with a list each: name, status, and time left or count. Green rows are the ones with something to do. Where the plugin knows the quest, such a row ends in a gold word: Restart, Hand in or Waypoint. Click that to start the quest. Click anywhere else on a row for its details in chat.
+- **Options:** the same switches as the commands, Smaller / Bigger, "Show test row", "Status in chat", and the box that lets Refresh send `/myquests`.
+
+## What it knows
+
+```
+3,751 NPC and vendor spots (2,015 different names), with their jobs
+4,484 portals, with the spot each one drops you on; 3,602 can be planned with
+  255 lifestones
+   50 recall spells that always land on the same spot
+   50 towns
+1,755 dungeons, 1,014 of them by name; a way in on record for 746
+8,172 quests in 25,255 steps, with 11,328 places for them
+2,404 of the server's quest flags tied to their quests
+```
+
+All of it is worked out by program from the ACE world database (ACE-World-16PY plus its patches up to October 2026), the data stock ACE servers run on. So:
+
+- It is stock Asheron's Call. A server's own additions and changes aren't in it.
+- The quests are a program's reading of the data, not a walkthrough somebody wrote. It knows who, what and where. It doesn't know how to get through a dungeon, which lever opens which door, or that a boss needs a group.
+- Rewards and timers are the stock numbers. A server may have changed them.
+
+## Files it writes
+
+In `Documents\Asheron's Call\WaypointMarker\`:
+
+```
+<Server>_<Character>.ini          settings, the current waypoint, where your recalls
+                                  land, the quest you're on and its step
+<Server>_places.txt               saved places, shared by your characters on a server
+<Server>_travel.txt               portals learned on a server and portals you skipped
+<Server>_<Character>_quests.txt   the tracker's list, as /myquests last printed it
+icons\                            the three pictures (written by the plugin)
+errors.txt                        only if something went wrong
+```
+
+Nothing else is written, and the plugin makes no network connections of its own.
+
+## If something's wrong
+
+`/wp status` prints what's marked, what the camera reader found, what the routes go by, the quest and what it's waiting for, and the last drawing error. `errors.txt` has the details. Open an [issue](https://github.com/asalehtx/WaypointMarker/issues) with both, and a screenshot if it's about how something looks. Leave out anything you'd rather not post: the plugin's own files name your server and your character.
+
+## Build and test
+
+```
+./build.sh             builds out/WaypointMarker.dll
+tests/run_all.sh 10    builds it and runs every offline check, ten runs in a row
+./pack.sh              makes the release zip
+```
+
+The DLL targets the .NET 2.0 runtime (AnyCPU) and is built against Decal.Adapter 2.9.7.5 and VirindiViewService 1.0.0.47, so it loads on Decal 2.9.7.x and 2.9.8.x. The build is deterministic: the same source gives the same DLL, byte for byte. [deps/README.md](deps/README.md) says what the scripts need and where they look for it.
+
+The tests run without the game: about 2,000 checks of the logic against a fake game, about 470 of the plugin's own code against a stand-in Decal, a check of the built DLL (every Decal and Virindi call it makes exists in the real DLLs, and the only thing it can make the game send is `/myquests`), and a rebuild of both tables from the ACE database that must match the shipped ones byte for byte.
+
+```
+src/      the plugin (Engine.cs is the logic, EngineQuests.cs the quests,
+          EngineTracker.cs and Tracker.cs the quest tracker, Route.cs the routes,
+          DecalDrawer.cs draws, Camera.cs reads the camera, MainView.cs is the window)
+res/      the window layout, the three pictures, the place table, the quest table
+tools/    build_places.py and build_quests.py make the tables from the ACE
+          database; make_icons.py draws the pictures
+tests/    the offline tests; run_all.sh runs them all
+```
+
+## Contributing
+
+Ideas and bug reports are welcome as issues. The `main` branch is protected: changes come in through pull requests.
+
+## License
+
+Copyright (C) 2026 asalehtx
+
+WaypointMarker is free software. You can redistribute it and modify it under the terms of the GNU Affero General Public License, version 3, as published by the Free Software Foundation. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. The full text is in [LICENSE](LICENSE).
+
+In plain words, and the LICENSE file is what counts: you may use it, read it, change it and share it. If you pass it on, changed or not, you pass on the source too, under this same license, with the copyright and license notices left in.
+
+Some parts come from other people and keep their own terms: the place and quest data are derived from ACE's world database (AGPL-3.0), and the window wrapper in `src/VirindiViews` is Virindi's (MIT). [NOTICE.md](NOTICE.md) has the full list.
+
+Asheron's Call is a trademark of its owner. This is a fan-made tool. It is not affiliated with or endorsed by the game's owners, the Decal developers, Virindi, ThwargLauncher or the ACE team.
