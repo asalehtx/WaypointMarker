@@ -1,0 +1,49 @@
+# WaypointMarker - Copyright (C) 2026 asalehtx
+# SPDX-License-Identifier: AGPL-3.0-only (see LICENSE)
+#
+# Quests written down by hand, for tools/build_quests.py.
+#
+# The quest table is worked out by program from the ACE world database: a script that ends in a reward is a
+# quest. A quest that ends in a quest flag and nothing else (getting flagged for a portal) is not found that
+# way. The ones wanted are listed here, one line to a step, in the order the steps are done.
+#
+# Only the order and the class ids are written by hand. The names, the places, the level and what the game
+# says come from the database, and build_quests.py holds every line against it: does that NPC stamp this
+# flag, does this monster drop that key, does the key fit that lock, does a portal ask for a flag an earlier
+# step gives, does everything stand where the portal before it leads. A line the database doesn't bear out
+# stops the build.
+#
+# A thing is written as its class id and its name, and the name has to be the database's.
+#
+#   quest   | the quest's name
+#   flag    | the quest flag that having done it stamps (a name /myquests prints)
+#   talk    | the NPC | the flag that talking to it stamps
+#   portal  | the portal | a note for the step (may be left out)
+#   loot    | the item | the monster that drops it
+#   unlock  | the door or chest | the key
+#   kill    | the monster
+#   gateway | the portal | the monster whose death summons it       (the line after that monster's kill line)
+#
+# And one kind of line that makes no quest: the name players know a quest by, where the table's own name
+# for it is another. The quest is the one that has the flag as its own (the one every way to its end stamps).
+#
+#   known   | the quest's own flag | the name players know it by
+#
+# A line that starts with # is a comment.
+
+
+# Dark Isle Flagging. The order of the steps is the walkthrough's on the Asheron's Call Community Wiki
+# (asheron.fandom.com/wiki/Dark_Isle_Flagging), and so is the note on the portal's line: that Vissidal
+# Island takes a quest of its own, which that page calls Gateway to the Deep. In the database it is the
+# quest that ends in the flag the Vissidal Island portals ask for, and the table names it after its last
+# step (Watery Token for Watcher of the Deep): the line under the quest lets a search find it by both.
+quest   | Dark Isle Flagging
+flag    | DarkIsleFlagged
+talk    | 33542 Lanaith | StartDarkIsleFlag
+portal  | 33543 Deep Mukkir Nest | on Vissidal Island, which the Gateway to the Deep quest opens to you
+loot    | 33541 Locked Gate Key | 33538 Fanatical Mukkir Ward Guardian
+unlock  | 33540 Locked Gate | 33541 Locked Gate Key
+kill    | 33536 Dark Crystal Spire
+gateway | 70110 Dark Isle | 33536 Dark Crystal Spire
+
+known   | VissFlagComplete | Gateway to the Deep

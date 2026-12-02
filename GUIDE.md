@@ -28,16 +28,29 @@ Type `/wp quest` and a word or two: part of the quest's name, the NPC, the item 
 
 The marker goes on the first step, with the fast way there like any waypoint. Its upper line is the step ("Talk to Mariabella Varanese to start"). When the step is done it moves to the next one and says so in chat, until the last step.
 
+### What the marker says about a step
+
+While you follow a quest, the marker shows what stands under it:
+
+- **A diamond and no icon:** a monster or a thing. Something to kill, loot or pick up, a chest, a door or a lever, a shop, a portal. The same goes for whatever the marker stands on along the way: a step of the fast way, the way into a dungeon.
+- **"!" over the diamond:** the NPC who has the quest for you. That is a talk the table words "... to start", or a talk that is the first thing the quest asks of you. A portal or a door on the way to that NPC doesn't change it.
+- **"?" over the diamond:** the NPC who waits for you to come back. Every hand-in ("Give ... to ..."), every "Go back to ...", and any talk that comes after the quest has had you do something. Also a talk that is the quest's last step at the end of a way through portals or doors: the reward waits there.
+
+The polar ursuin task above goes "!", diamond, "?". Of the table's 1,598 talk steps, 999 get the "!" and 599 the "?", and all 10,933 hand-ins get the "?".
+
+The "!" and the "?" show with the marker on the NPC itself, not on the way there. Both are yellow, green or gray by the quest's level against yours (see "The NPCs around you"), and so are the quest's diamonds: the marker's own, the small one under an icon, and the ones over the monsters within reach. A quest far below you is gray all the way through. `/wp icon off` takes the marker's icon away, whatever it is. A waypoint of your own keeps the icon you chose on the Options tab, whether or not a quest is on hold behind it.
+
 ### What ticks a step off
 
 Only ever something the game shows you anyway:
 
 - **A hand-in:** the game's own line, "You give Ivory Crafter Ursuin Fang." (or "You allow ... to examine your ...").
-- **Talking to an NPC:** the answer the server's data has for that step. "Come back tomorrow" is a different answer, so that doesn't count. Nearly every talk step has its answer on record (1,587 of 1,596). One without ticks off when that NPC tells you anything at all.
+- **Talking to an NPC:** the answer the server's data has for that step. "Come back tomorrow" is a different answer, so that doesn't count. Nearly every talk step has its answer on record (1,589 of 1,598). One without ticks off when that NPC tells you anything at all.
 - **A kill task:** "You have killed 7 Polar Ursuins! You must kill 25 to complete your task." puts "(7 of 25)" on the marker, and "Your task is complete!" moves on. Other tasks' kills are not counted.
 - **Getting an item** (loot it, pick it up, open a chest, buy it, make it): it's in your pack. The pack is looked at once a second while such a step is up. If you carry the item already when the step comes up, the step is passed over.
 - **A portal step:** you went through it.
-- **Nothing to go by** (use a lever, kill a boss that says nothing, open a chest that has a timer of its own): the plugin says so when you get there. `/wp quest next` moves on.
+- **Unlocking a door with its key:** the server's line about the lock, "The Locked Gate has been unlocked."
+- **Nothing to go by** (use a lever, kill a boss that says nothing, open a chest that has a timer of its own): the plugin says so when you get there. `/wp quest next` moves on. Where the step after it is a portal, going through that portal ticks off both: kill the spire, use the Gateway it leaves behind, and the quest moves on without a word from you.
 
 And by hand, any time:
 
@@ -51,13 +64,40 @@ And by hand, any time:
 /wp quest            with a quest picked: shows it, or brings its marker back
 ```
 
+### A step that has you kill something
+
+A kill task's step, a "Kill ..." step for a boss and a "Loot ... from ..." step start with the marker on the step's place: for a boss the spot where it stands, for monsters that spawn over a wide area the middle of where they spawn thickest.
+
+Once one of the step's monsters is in sight, the marker goes on the nearest one instead. Chat says so once per step:
+
+```
+[WP] Rynthid Crystal in sight: the marker goes on the nearest one, a diamond on every
+     other one within 75 m (/wp reach). /wp snap off keeps the marker on the step's place.
+```
+
+- It stays on that one until it is dead or gone, or until another is clearly nearer: under 0.6 of the distance, and at least 10 m nearer. So it doesn't hop between two that are about equally far.
+- When none is in sight it goes back to the step's place. If that is far, the fast way there is shown as before.
+- The marker's upper line stays the step and its count ("Kill 6 Rynthid Crystal (2 of 6)"). The lower line is the distance to that monster.
+- "In sight" means that your game shows it: Decal lists the monsters around you, and the plugin reads that list once a second, out to 300 m. It knows nothing of walls and hills. It selects nothing and sends nothing.
+- `/wp snap off` keeps the marker on the step's place. `/wp snap on` turns this back on.
+
+Every other one of the step's monsters within reach of you gets a diamond of its own (since 1.11), in the color of the quest's level against yours (since 1.12):
+
+- Reach is 75 m as it comes. On a stock server no spell goes farther than that, and an arrow stops at 85 yards, about 78 m. `/wp reach 40` sets it, to anything from 0 to 300 m. `/wp reach 0` marks only the nearest one.
+- Up and down count. A monster 40 m off and 65 m below you is 76 m away, and out of a 75 m reach.
+- At most 17 show at a time: the marker's own and the 16 nearest others.
+- A diamond follows its monster ten times a second. It goes at once when the monster dies, leaves or walks out of reach. One that walks into reach gets its diamond at the next look around, within a second.
+- A diamond farther off than 60 m is pulled in along your line of sight, like the marker itself (`/wp range`).
+- The one with the name, the distance and the arrow is the marker's own. The others are diamonds and nothing else.
+- `/wp snap off` takes the diamonds away with the rest. `/wp status` says how many monsters have one.
+
 Marking something else puts the quest on hold. Nothing is lost: `/wp quest` puts the marker back on the step you were at. `/wp clear` takes the marker away and leaves the quest on hold; `/wp clear` again drops the quest. The quest and its step are kept per character and come back when you log in.
 
 Drop rates are in the step when the data has them ("drops about 1 in 33"). "The nearest of 6 places" is nearest by straight line (to the way in, for a dungeon); the fast route is then worked out to that one place. `/wp quest where` lists the others.
 
 ### Where the quests come from
 
-There are 8,172 of them, worked out by a program (`tools/build_quests.py`) from the same ACE world database the place table comes from: 6,908 hand-ins, 274 kill tasks, 368 tasks an NPC gives and rewards, 280 things in the world that hand something out when you use them, and 342 things with a timer of their own (a boss's drop, a chest, a key on the ground).
+There are 8,173 of them. All but one are worked out by a program (`tools/build_quests.py`) from the same ACE world database the place table comes from: 6,908 hand-ins, 274 kill tasks, 368 tasks an NPC gives and rewards, 280 things in the world that hand something out when you use them, and 342 things with a timer of their own (a boss's drop, a chest, a key on the ground).
 
 The server runs small scripts on every NPC and object: "if you have this flag and five of that item, take them, give 5,000 xp and that sword". The program walks every script down every branch. A branch that ends in a reward is a quest; what the branch asked for on the way is what the quest needs. A flag is traced back to whatever sets it (another NPC, a kill, a lever in a dungeon), an item to where it comes from (the ground, a chest and its key, a monster, a shop, another NPC, a recipe), a few levels deep. That gives the steps and their order. The places come from where the server puts things: an NPC's exact spot, and for monsters the thickest spawn areas, a few hundred meters apart.
 
@@ -71,6 +111,92 @@ So it is a program's reading of the data, not a walkthrough somebody wrote. What
 - A few things scripts ask for aren't flags or items. Society rank and player killer status are listed as a step ("Be a Knight of the Radiant Blood"). Others (a trained skill, a title count) are not.
 - Rewards are the stock numbers. A server may change them.
 - It is stock Asheron's Call. A server's own quests and NPCs aren't in the data, so they aren't here. For those, `/wp sel` and `/wp save` still work.
+
+### The one written down by hand
+
+The program finds a quest by its reward. A quest that ends in a quest flag and nothing else, like getting flagged for a portal, is one it can't find. Such quests are listed by hand in `tools/quests_by_hand.txt`, one line to a step. So far there is one:
+
+```
+/wp quest dark isle flagging
+
+[WP] Quest: Dark Isle Flagging. Level 150+. Reward: use of the Dark Isle portal
+     at 75.8N 70.2E. Once per character.
+[WP] 1. Talk to Lanaith
+[WP] 2. Go through Deep Mukkir Nest (on Vissidal Island, which the Gateway to
+     the Deep quest opens to you)
+[WP] 3. Loot Locked Gate Key from Fanatical Mukkir Ward Guardian
+[WP] 4. Unlock Locked Gate with Locked Gate Key
+[WP] 5. Kill Dark Crystal Spire
+[WP] 6. Use the Gateway to Dark Isle that Dark Crystal Spire leaves behind
+     (walking into it does nothing)
+```
+
+By hand are the order of the steps, the note that Vissidal Island takes a quest of its own, and the name players know that quest by. Everything else is the database's, as for any other quest: what the things are called, where they stand, the level the portals ask for, Lanaith's words. When the table is built the program holds each line against the data: Lanaith stamps the flag the nest's portal asks for, the guardian drops the key, the key fits the gate, the spire's death summons the portal that stamps the last flag, and all of it stands where the nest's portal leads. If the data stops bearing a line out, the table doesn't build.
+
+Things to know about this one:
+
+- The plugin still doesn't know the way through the nest. The marker points straight at the guardian, the gate and the spire, walls or no walls. With the guardian or the spire in sight it goes on them, as on any step that has you kill something.
+- The key is used up on the gate, and on a stock server the gate closes and locks itself again half a minute after it is opened. Go through while it is open.
+- What the spire leaves behind is one of the game's Gateways: use it. Walking into it does nothing.
+- Vissidal Island's own flag is from the Gateway to the Deep quest. The table has the end of that one under the name "Watery Token for Watcher of the Deep"; `/wp quest gateway to the deep` lists it. On the fast way the island's portal comes with "(it needs a quest flag)".
+
+## The NPCs around you
+
+You don't have to follow a quest to see who has one. Once a second the plugin looks at the NPCs your game shows around you, and puts an icon over each one that has something for you:
+
+- **"!"**: a quest of the table begins here, and you can take it now.
+- **"?"**: this NPC waits for something you have.
+
+```
+[WP] NPCs around you: a ! over one with a quest you can take, a ? over one that waits
+     for something you have. Green or gray: that quest is below your level. /wp npcs off
+     turns these off.
+```
+
+Chat says that once per login, when the first icon shows.
+
+**"You can take it now"** means all of this:
+
+- Your level is within what the NPC asks for. A quest "from level 50" shows from level 50; one "up to level 20" stops showing at 21.
+- Your quest list doesn't say otherwise. The list is the Tracker tab's: kept from your last session, and brought up to date by Refresh. A quest shows no "!" while its timer runs, when it was a one-time quest and is done, or while its kill task is handed out and being counted.
+- If the quest is for the members of a society, the member's flag is on your list.
+- You aren't past that talk already on the quest you follow.
+
+A quest whose NPC keeps no flag for it can't be told from a new one, so it always shows. 398 of the 967 quests that begin at an NPC are like that; most of those can be had at any time anyway.
+
+**The color of the "!" and of the "?"** goes by the quest's level against yours. For a "?" that is the quest you would hand in. The diamonds of the quest you follow go by the same table:
+
+| Color | The quest's level | What it means |
+|---|---|---|
+| Yellow | 0.9 of your level or more, or not on record | about your level: an even match |
+| Green | 0.7 to 0.9 of your level | somewhat below you |
+| Gray | under 0.7 of your level | far below you: little experience in it for your level |
+
+At level 126 that is: yellow from 114, green from 89 to 113, gray under 89. What a level takes grows with about the fourth power of the level, so a reward sized for 0.9 of your level is still worth about two thirds of what it was sized as, one sized for 0.7 of it about a quarter.
+
+**A quest's level** is the higher of two numbers:
+
+- the level its NPC asks for ("Level 50+"), and
+- the level its experience is sized for. "25% of a level in xp (at most 903,479)" pays its full quarter of a level up to level 45, so it is sized for level 45. Plain experience is taken the same way: "22,500,000 xp" is a quarter of a level up to level 107. A share of a level with no cap pays at any level, and counts as your own level.
+
+2,535 of the 8,173 quests have a level this way. The rest (a title, a key, a thing with no experience and no level asked for) stay yellow.
+
+**The "?"** shows for two things:
+
+- You carry what the NPC takes: the item of a "Give ... to ..." step, as many as the step asks for, and the hand-in isn't on its timer. Money doesn't count. An NPC who takes trade notes or pyreals is selling something, and you always carry some.
+- A kill task's kills are all counted on your list: the "?" is over the NPC the task has you go back to.
+
+An NPC with both has the "?", whatever its color. One with several quests has the best color among them.
+
+Good to know:
+
+- An NPC is the table's NPC when it has the name and stands within 8 m of where the table has it. Another NPC of the same name somewhere else gets nothing from it.
+- It reaches 150 m around you, in the space you're in, and marks 24 NPCs at most: the nearest.
+- An icon stands over the NPC's head, a little smaller than the marker's own. Past 60 m it is pulled in along your line of sight, like the marker (`/wp range`).
+- The NPC your marker stands on with an icon of its own has that one icon, not two.
+- The table is the stock server's. An NPC your server moved or added isn't in it.
+- `/wp npcs off` turns the icons off and `/wp npcs on` turns them on again. `/wp status` says how many NPCs your game shows, how many have a "!" and how many a "?".
+- It only reads: Decal's lists of the NPCs and vendors around you, and of what is in your pack. Nothing is selected, and nothing is sent.
 
 ## The quest tracker
 
@@ -132,7 +258,7 @@ The plugin still presses nothing in the game. A button starts the quest in the p
 
 Things to know:
 
-- **Where Waypoint points.** A boss, or anything else that stands in one place: that place. Monsters that spawn over a wide area: the middle of where they spawn thickest. That can be some way from one that stands right next to you. Within 60 m of it chat says "Rynthid Crystal spawn around here." Where a step has several places the marker takes the nearest, and `/wp quest where` lists them.
+- **Where Waypoint points.** A boss, or anything else that stands in one place: that place. Monsters that spawn over a wide area: the middle of where they spawn thickest. Within 60 m of it chat says "Rynthid Crystal spawn around here." Where a step has several places the marker takes the nearest, and `/wp quest where` lists them. As soon as one of the task's monsters is in sight, the marker goes on the nearest one instead (see "A step that has you kill something").
 - **It is the task's quest, started at its kill step.** So it takes the place of a quest you were following, `/wp quest clear` drops it, and `/wp clear` takes the marker away and leaves the quest on hold.
 - **"Ready" means the quest, not just the row.** There is no Restart when the quest has another timer of its own on your list that is still running, when it is done for good, or when you are on it already (a kill task you took again has its counter on the KillTask tab).
 - **A timer that several quests share.** The click lists them, in chat and on the Quests tab, and you pick. Where the same errand exists in all three societies, the plugin looks on your list for "Is a member of ..." and offers yours.
@@ -218,9 +344,9 @@ Inside a dungeon the marker points straight at the spot, through the walls. The 
    50 towns
 1,755 dungeons, 1,014 of them by name; a way in on record for 746
       which of the map's 65,025 landblocks are land (36,473), in 43 landmasses
-8,172 quests, in 25,255 steps, done at 4,989 different NPCs, monsters,
-      chests, portals and things on the ground, with 11,328 places for them.
-      For 13,337 steps the table has a piece of what the game says when the
+8,173 quests, in 25,261 steps, done at 4,995 different NPCs, monsters,
+      chests, portals and things on the ground, with 11,334 places for them.
+      For 13,344 steps the table has a piece of what the game says when the
       step goes through.
 ```
 
@@ -240,5 +366,7 @@ The quest table is 680 KB of the 1.1 MB DLL. It is only read the first time you 
 - If the route code itself ever trips over something, it switches itself off, says so once, and the marker carries on without routes. `/wp status` then starts its routes line with "Routes: off after an error". A new waypoint, any setting change or `/wp route on` makes it try again.
 - If the quest table can't be read out of the DLL, `/wp quest` says so and everything else works as before.
 - If the tracker stays empty: `/wp status` has a "Tracker:" line that says whether a list was ever read and whether the server refused. The server's own answer to `/myquests` in your chat window says the rest.
+- If an NPC you expect a "!" over has none: `/wp status` has an "NPCs around you:" line. Is your level within what the quest asks for? Does the Tracker tab show the quest's timer still running, or its kill task under way? Refresh brings the list up to date. If the line says the NPCs aren't looked for after an error, `/wp npcs on` tries again.
+- If monsters around you have no diamond on a kill step: `/wp status` says on its quest line how many have one and within how many meters, and has a "Monster diamonds:" line when Decal couldn't make one. A diamond that fails three times in a row is left off until the marker's parts are all made anew: after a portal, or after `/wp clear` and then `/wp quest`.
 
 `/wp test` draws a row of samples of every part 12 m ahead of you. A screenshot of that row says the most about a drawing problem.

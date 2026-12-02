@@ -1,6 +1,48 @@
 # Changelog
 
-Version 1.8 is the first public release (December 1, 2026). The versions before it were private test builds. They are listed so the history of the code makes sense.
+Version 1.8 is the first public release (December 1, 2026), and 1.12 is the second (December 2, 2026). The versions between them (1.9 to 1.11) and the ones before 1.8 were private test builds. They are listed so the history of the code makes sense.
+
+## 1.12
+
+Second public release. It has 1.9, 1.10 and 1.11 in it.
+
+- **A "!" over every NPC around you that has a quest you can take.** No waypoint needed. Once a second the plugin looks at the NPCs your game shows within 150 m and marks the ones where a quest of the table begins. "Can take" means: your level is within what the NPC asks for, and your quest list (the Tracker tab's) doesn't show the quest as done for good, on its timer, or handed out already. A society's quests show for its members.
+- **The "!" and the "?" have the color of the quest's level against yours.** Yellow: about your level or above it (at least 0.9 of yours), or nothing on record to go by. Green: somewhat below you (0.7 to 0.9). Gray: far below you, where there is little experience in it for your level. The quest you follow has the same colors on its own "!" and "?".
+- **The diamonds of the quest you follow have that color too:** the marker's own diamond, the small one under a "!" or "?", and the ones over the monsters within reach. A waypoint of your own stays gold.
+- A quest's level is the higher of two numbers: the level its NPC asks for, and the level its experience is sized for. "25% of a level in xp (at most 903,479)" is sized for level 45, the highest level at which 903,479 is still a quarter of a level. Plain experience is taken the same way: 22,500,000 xp is a quarter of a level up to level 107. 2,535 of the table's 8,173 quests have a level this way; 967 quests begin at an NPC.
+- **A "?" over every NPC around you who waits for something you have:** an item in your pack that the NPC takes, as many as it asks for, or a kill task whose kills are all counted. Its color is that of the quest you would hand in. Money doesn't count: an NPC who takes trade notes or pyreals is selling something.
+- `/wp npcs off` turns the icons over NPCs off, `/wp npcs on` turns them back on. Chat says once per login what they are, and `/wp status` counts them.
+- What you have done comes from your quest list. The list is kept from your last session; Refresh on the Tracker tab brings it up to date. A quest whose NPC keeps no flag for it always shows.
+- For this the plugin reads Decal's lists of the NPCs and vendors around you and of what is in your pack. It selects nothing and sends nothing.
+- Six more pictures: the "!", the "?" and the diamond in green and in gray. Where one won't load, the diamond's stand-in cube has the color.
+
+Release file `WaypointMarker.dll`: 1,225,216 bytes, SHA-256 `7ed9b8be4b90c81bda06d8c5a0fb391c6a99a29f2715108fc91fa2ff233f0625`.
+
+## 1.11
+
+- **A diamond on every monster within reach.** On a step that has you kill something, each of the step's monsters within 75 m of you gets a gold diamond of its own, up to 17 at a time. The nearest one in sight still carries the step's name, the distance and the arrow. The diamonds move with their monsters, go when one dies and come when more walk up.
+- `/wp reach 0-300` sets how far out that goes, in meters. It is 75 as it comes: on a stock server no spell reaches farther than 75 m, and an arrow stops at 85 yards, about 78 m. `/wp reach 0` marks only the nearest one, the way 1.9 did.
+- **The marker says what stands under it.** While you follow a quest it is a gold diamond with no icon over monsters and things: something to kill, loot or pick up, a chest, a door, a portal, and the steps of the fast way there. Over an NPC it has an icon: the "!" over the one who has the quest for you, the "?" over the one who waits for you to come back, to hand something in or to collect.
+- A waypoint of your own looks as before, with the icon you chose. `/wp icon off` still means no icon anywhere.
+- The line chat says once per step, when the first one comes in sight, now names the reach: "Rynthid Crystal in sight: the marker goes on the nearest one, a diamond on every other one within 75 m (/wp reach)." `/wp status` says how many monsters have a diamond.
+- For this the plugin reads the same list as in 1.9, Decal's list of the monsters around you, and asks Decal where each marked one stands as it moves. It selects nothing and sends nothing.
+- The checks now hold the version to one number: the DLL's, the one `/wp status` says, and the newest entry of this file.
+
+## 1.10
+
+- **Dark Isle Flagging is in Quests, from start to finish.** `/wp quest dark isle flagging` walks you through it: talk to Lanaith (70.4N 50.5E), go through the Deep Mukkir Nest's portal on Vissidal Island (81.0N 59.3E), loot the Locked Gate Key from the Fanatical Mukkir Ward Guardian, unlock the Locked Gate, kill the Dark Crystal Spire, and use the Gateway it leaves behind. That takes you to Dark Isle and opens the Dark Isle portal on Vissidal Island (75.8N 70.2E) to you. Level 150, once per character.
+- Each of its steps ticks off by itself: Lanaith's answer, the trip through the nest's portal, the key in your pack, the server's line about the lock ("The Locked Gate has been unlocked."), and the Gateway.
+- It is the first quest that is written down by hand (`tools/quests_by_hand.txt`). The table's program finds a quest by its reward, and this one ends in a quest flag and nothing else. Only the order of its steps is by hand. The names, the places, the level and what the game says come from the ACE world database like everything else, and the program holds every line against that data when it builds the table.
+- **A step with nothing to go by is ticked off by the portal after it.** Kill a boss that says nothing, use a lever: such a step used to wait for `/wp quest next`. Where the step after it is a portal, going through that portal now ticks off both, and the plugin says so when you get to such a step. 19 other quests have such a pair of steps, the Colosseum's arenas among them.
+- `/wp quest gateway to the deep` finds the quest that opens Vissidal Island, which the table has under the name "Watery Token for Watcher of the Deep".
+- The quest table has 8,173 quests.
+
+## 1.9
+
+- **Kill steps go by what is in sight.** On a step that has you kill something (a kill task, a boss, a monster to loot), the marker goes on the nearest of the step's monsters that your game shows around you. It stays on that one until it is dead or gone, or until another is clearly nearer (under 0.6 of the distance and at least 10 m nearer), so it doesn't hop about. With none in sight it stands on the step's place, as before.
+- Chat says so once per step: "Rynthid Crystal in sight: the marker goes on the nearest one."
+- `/wp snap off` keeps the marker on the step's place, `/wp snap on` brings this back. It is on as it comes.
+- For this the plugin reads Decal's list of the monsters around you, once a second while such a step is followed. It selects nothing and sends nothing.
 
 ## 1.8
 

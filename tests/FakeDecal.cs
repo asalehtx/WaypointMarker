@@ -148,7 +148,7 @@ namespace Decal.Adapter.Wrappers
     public enum LongValueKey { Landblock, StackCount }
     public enum CastEventType { Untargetted, Targetted }
     public enum CharFilterSkillType { Jump = 22, Run = 24 }
-    public enum ObjectClass { Unknown, Npc, Portal, Lifestone }
+    public enum ObjectClass { Unknown, Npc, Portal, Lifestone, Monster, Vendor }
 
     public sealed class SpellCastEventArgs : EventArgs
     {
@@ -295,14 +295,17 @@ namespace Decal.Adapter.Wrappers
     public sealed class WorldObject
     {
         public string FakeName = "";
+        public int FakeId;
         public int FakeLandblock;
         public ObjectClass FakeClass = ObjectClass.Unknown;
         public Vector3Object FakePos = new Vector3Object(0, 0, 0);
         public int FakeType, FakeStack;          // an item's class id; how many in the stack (0 = not a stack)
         public bool FakeStackKnown;              // Decal has a stack count for it, even if that count is 0
         public string Name { get { return FakeName; } }
+        public int Id { get { return FakeId; } }
         public int Type { get { return FakeType; } }
-        public Vector3Object RawCoordinates() { return FakePos; }
+        public int CoordReads;                   // how often its place was asked for
+        public Vector3Object RawCoordinates() { CoordReads++; return FakePos; }
         public int Values(LongValueKey key) { return key == LongValueKey.StackCount ? FakeStack : FakeLandblock; }
         public int Values(LongValueKey key, int defaultValue)
         {

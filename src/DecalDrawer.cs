@@ -24,6 +24,8 @@ namespace WaypointMarker
     sealed class DecalDrawer : IDrawer
     {
         const int Yellow = unchecked((int)0xFFFFD200);      // ARGB: the cube and the arrow
+        const int Green = unchecked((int)0xFF3CB43C);       // 1.12: the cube that stands in for a green diamond
+        const int Gray = unchecked((int)0xFFA0A09C);        // ...and for a gray one
         // Decal's 3D text is lit by the world like any object: in daylight it comes out at about 70% of its color, so
         // plain yellow turns olive and all but disappears on sand. The words are therefore a light yellow, and behind
         // each line stands the same line in black, a little lower and to the right.
@@ -88,6 +90,9 @@ namespace WaypointMarker
                 shown = on;
             }
 
+            /// <summary>The object exists and was last told to show.</summary>
+            public bool Showing { get { return Obj != null && shown; } }
+
             /// <summary>Makes the next Place send the size again.</summary>
             public void Resize() { size = float.NaN; }
 
@@ -113,8 +118,17 @@ namespace WaypointMarker
         readonly Part diamond = new Part("diamond"), icon = new Part("icon"), title = new Part("name"), text = new Part("distance"),
                       titleEdge = new Part("name edge"), textEdge = new Part("distance edge"), pointer = new Part("arrow");
         readonly Part[] parts;
+        // 1.11: the diamonds over the other monsters of a kill step. Each is on its own, like the icon: one that
+        // can't be made is left out and the rest still show. One that isn't needed just now is hidden, not thrown
+        // away: monsters come and go by the second, and a picture is read from its file each time one is made.
+        readonly Part[] marks = new Part[MarkerFrame.MaxMarks];
+        // 1.12: the icons over the NPCs around you. Each NPC keeps its place for as long as it has an icon, so a
+        // part is only made anew when its place gets another icon. Each is on its own, like the monsters' diamonds.
+        readonly Part[] npcs = new Part[MarkerFrame.MaxNpcs];
+        readonly string[] npcKeys = new string[MarkerFrame.MaxNpcs];   // which icon each part is (or was tried as)
 
         string iconKey;                 // key of the icon that exists (or was tried)
+        string diamondKey, markKey;     // 1.12: the same for the marker's diamond, and for the monsters' diamonds (all of one color)
         string iconSource = "";         // where the icon came from
         string diamondSource = "";
         bool remakeText;                // changing a text object's words failed: make a new object for each change
@@ -131,6 +145,8 @@ namespace WaypointMarker
             this.core = core;
             this.iconDir = iconDir;
             parts = new Part[] { diamond, icon, title, text, titleEdge, textEdge, pointer };
+            for (int i = 0; i < marks.Length; i++) marks[i] = new Part("monster diamond");
+            for (int i = 0; i < npcs.Length; i++) npcs[i] = new Part("NPC icon");
         }
 
         static void Kill(D3DObj o)
@@ -142,17 +158,55 @@ namespace WaypointMarker
 
         public void Apply(MarkerFrame f)
         {
-            if (!f.Visible)
-            {
-                foreach (Part p in parts)
-                {
-                    try { p.Show(false); }
-                    catch (Exception ex) { p.Failed(ex); }
-                }
-                return;
-            }
             D3DService d3d = core.D3DService;
+            if (f.Visible) ApplyMarker(f, d3d);
+            else
+            {
+                // 1.12: nothing of the marker itself shows just now (icons over NPCs may). The engine clears
+                // everything before it gets here, so this only makes sure of it.
+                foreach (Part p in parts) p.Drop();
+                foreach (Part p in marks) p.Drop();
+                iconKey = null;
+            }
+            ApplyNpcs(f, d3d);
+        }
 
+        /// <summary>1.12: an icon over each NPC around you that has something for you, each in its own place.</summary>
+        void ApplyNpcs(MarkerFrame f, D3DService d3d)
+        {
+            for (int i = 0; i < npcs.Length; i++)
+            {
+                Part p = npcs[i];
+                string key = f.NpcKeys[i] ?? "";
+                if (key.Length == 0)
+                {
+                    // nobody in this place just now: its icon goes (the next one here may well be another icon)
+                    p.Drop();
+                    p.Fails = 0;
+                    npcKeys[i] = null;
+                    continue;
+                }
+                if (npcKeys[i] != key)
+                {
+                    p.Drop();
+                    p.Fails = 0;
+                    npcKeys[i] = key;
+                }
+                if (p.GaveUp) continue;
+                try
+                {
+                    PartPose at = f.Npcs[i];
+                    string source;                  // (what /wp status says about the icon is about the marker's own)
+                    if (p.Obj == null) p.Made(MakeIcon(d3d, key, at.Lat, at.Lng, at.Alt, out source), at.Lat, at.Lng, at.Alt);
+                    Put(p, at, f.NpcSizes[i], f.Flat);
+                    p.Fails = 0;
+                }
+                catch (Exception ex) { p.Failed(ex); }
+            }
+        }
+
+        void ApplyMarker(MarkerFrame f, D3DService d3d)
+        {
             // The diamond at the exact spot. If not even its stand-in, a plain shape, can be made, nothing can:
             // the engine hears about it and starts over.
             if (f.DiamondSize > 0)
@@ -160,7 +214,12 @@ namespace WaypointMarker
                 try
                 {
                     PartPose at = f.Diamond;
-                    if (diamond.Obj == null) diamond.Made(MakeDiamond(d3d, at.Lat, at.Lng, at.Alt), at.Lat, at.Lng, at.Alt);
+                    if (diamondKey != f.DiamondKey)
+                    {
+                        diamond.Drop();             // another color is another picture
+                        diamondKey = f.DiamondKey;
+                    }
+                    if (diamond.Obj == null) diamond.Made(MakeDiamond(d3d, f.DiamondKey, at.Lat, at.Lng, at.Alt, out diamondSource), at.Lat, at.Lng, at.Alt);
                     Put(diamond, at, f.DiamondSize, f.Flat);
                     diamond.Fails = 0;
                 }
@@ -186,7 +245,7 @@ namespace WaypointMarker
                     try
                     {
                         PartPose at = f.Icon;
-                        if (icon.Obj == null) icon.Made(MakeIcon(d3d, f.IconKey, at.Lat, at.Lng, at.Alt), at.Lat, at.Lng, at.Alt);
+                        if (icon.Obj == null) icon.Made(MakeIcon(d3d, f.IconKey, at.Lat, at.Lng, at.Alt, out iconSource), at.Lat, at.Lng, at.Alt);
                         Put(icon, at, f.IconSize, f.Flat);
                         icon.Fails = 0;
                     }
@@ -207,6 +266,32 @@ namespace WaypointMarker
             bool edge = label && f.Edge;
             Line(d3d, titleEdge, edge && title.Obj != null ? f.Title : "", f.TitleEdge, f.TextSize, EdgeColor, f.Flat);
             Line(d3d, textEdge, edge && text.Obj != null ? f.Text : "", f.TextEdge, f.TextSize, EdgeColor, f.Flat);
+
+            // 1.11: a diamond over each of the step's other monsters within reach (1.12: in the marker's color)
+            if (markKey != f.DiamondKey)
+            {
+                foreach (Part p in marks)
+                {
+                    p.Drop();
+                    p.Fails = 0;
+                }
+                markKey = f.DiamondKey;
+            }
+            for (int i = 0; i < f.MarkCount && i < marks.Length; i++)
+            {
+                Part p = marks[i];
+                if (p.GaveUp) continue;
+                try
+                {
+                    PartPose at = f.Marks[i];
+                    string source;                  // (what /wp status says about the diamond is about the marker's own)
+                    if (p.Obj == null) p.Made(MakeDiamond(d3d, f.DiamondKey, at.Lat, at.Lng, at.Alt, out source), at.Lat, at.Lng, at.Alt);
+                    Put(p, at, f.MarkSizes[i], f.Flat);
+                    p.Fails = 0;
+                }
+                catch (Exception ex) { p.Failed(ex); }
+            }
+            HideMarks(f.MarkCount);
 
             // the arrow over your own head, aimed at the real spot
             if (f.Pointer)
@@ -234,6 +319,16 @@ namespace WaypointMarker
             {
                 try { pointer.Show(false); }
                 catch (Exception ex) { pointer.Failed(ex); }
+            }
+        }
+
+        /// <summary>The monsters' diamonds from this one on aren't needed just now: out of sight, kept for the next time.</summary>
+        void HideMarks(int from)
+        {
+            for (int i = from; i < marks.Length; i++)
+            {
+                try { marks[i].Show(false); }
+                catch (Exception ex) { marks[i].Failed(ex); }
             }
         }
 
@@ -338,37 +433,42 @@ namespace WaypointMarker
         }
 
         /// <summary>The diamond is a picture like the icons. If the picture can't be used, a yellow cube stands in.</summary>
-        D3DObj MakeDiamond(D3DService d3d, float lat, float lng, float alt)
+        D3DObj MakeDiamond(D3DService d3d, string key, float lat, float lng, float alt, out string source)
         {
+            // (1.12: three colors of it; anything else is the diamond as it comes)
+            bool green = key == "diamond_green", gray = key == "diamond_gray";
             try
             {
-                D3DObj o = Picture(d3d, "diamond", lat, lng, alt);
-                diamondSource = "picture";
+                D3DObj o = Picture(d3d, green || gray ? key : "diamond", lat, lng, alt);
+                source = "picture";
                 return o;
             }
             catch (Exception ex)
             {
-                diamondSource = "a cube, because the picture didn't load (" + ex.Message + ")";
+                source = "a cube, because the picture didn't load (" + ex.Message + ")";
             }
-            return d3d.MarkCoordsWithShape(lat, lng, alt, D3DShape.TiltedCube, Yellow);
+            return d3d.MarkCoordsWithShape(lat, lng, alt, D3DShape.TiltedCube, green ? Green : gray ? Gray : Yellow);
         }
 
-        D3DObj MakeIcon(D3DService d3d, string key, float lat, float lng, float alt)
+        /// <summary>The icons that are pictures of the plugin's own (1.12: the ! and the ? in green and in gray too).</summary>
+        internal static readonly string[] Pictures = { "bang", "question", "bang_green", "bang_gray", "question_green", "question_gray" };
+
+        D3DObj MakeIcon(D3DService d3d, string key, float lat, float lng, float alt, out string source)
         {
-            if (key == "bang" || key == "question")
+            if (Array.IndexOf(Pictures, key) >= 0)
             {
                 try
                 {
                     D3DObj p = Picture(d3d, key, lat, lng, alt);
-                    iconSource = "picture " + key + ".png";
+                    source = "picture " + key + ".png";
                     return p;
                 }
                 catch (Exception ex)
                 {
-                    iconSource = "the game's contract icon, because the picture didn't load (" + ex.Message + ")";
+                    source = "the game's contract icon, because the picture didn't load (" + ex.Message + ")";
                 }
             }
-            else iconSource = "the game's contract icon";
+            else source = "the game's contract icon";
 
             D3DObj o = d3d.MarkCoordsWithIcon(lat, lng, alt, ContractIcon);
             try { o.OrientToCamera(true); }
@@ -394,7 +494,20 @@ namespace WaypointMarker
                 p.Drop();
                 p.Fails = 0;                // a fresh start: optional parts get tried again
             }
+            foreach (Part p in marks)
+            {
+                p.Drop();
+                p.Fails = 0;
+            }
+            for (int i = 0; i < npcs.Length; i++)
+            {
+                npcs[i].Drop();
+                npcs[i].Fails = 0;
+                npcKeys[i] = null;
+            }
             iconKey = null;
+            diamondKey = null;
+            markKey = null;
             pointerSerialMade = -1;
             remakeText = false;
             flatBroken = false;
@@ -474,8 +587,29 @@ namespace WaypointMarker
             else if (diamond.Obj != null || icon.Obj != null)
                 b.Append('\n').Append("Facing: ").Append(AnyFlat() ? "flat to the screen." : "toward the camera, the old way.");
             if (pointer.Obj != null && arrowNote.Length > 0) b.Append('\n').Append("Arrow: Decal wouldn't move it above your head (").Append(arrowNote).Append("), so it sits at head height.");
+            // 1.11: the diamonds over a kill step's other monsters, when there are any or one of them failed
+            int showing = 0, failed = 0;
+            string why = "";
+            foreach (Part p in marks)
+            {
+                if (p.Showing) showing++;
+                else if (p.Obj == null && p.Fails > 0) { failed++; why = p.Note; }
+            }
+            if (showing > 0 || failed > 0)
+                b.Append('\n').Append("Monster diamonds: ").Append(showing).Append(" showing")
+                 .Append(failed > 0 ? ", " + failed + " couldn't be made (" + why + ")" : "").Append('.');
+            // 1.12: the icons over the NPCs around you, the same way
+            showing = 0; failed = 0; why = "";
+            foreach (Part p in npcs)
+            {
+                if (p.Showing) showing++;
+                else if (p.Obj == null && p.Fails > 0) { failed++; why = p.Note; }
+            }
+            if (showing > 0 || failed > 0)
+                b.Append('\n').Append("NPC icons: ").Append(showing).Append(" showing")
+                 .Append(failed > 0 ? ", " + failed + " couldn't be made (" + why + ")" : "").Append('.');
             b.Append('\n').Append("Pictures in ").Append(iconDir).Append(':');
-            string[] names = { "bang", "question", "diamond" };
+            string[] names = { "bang", "question", "diamond", "bang_green", "bang_gray", "question_green", "question_gray", "diamond_green", "diamond_gray" };
             for (int i = 0; i < names.Length; i++)
                 b.Append(' ').Append(names[i]).Append(".png ").Append(File.Exists(Path.Combine(iconDir, names[i] + ".png")) ? "found" : "MISSING")
                  .Append(i == names.Length - 1 ? "." : ",");

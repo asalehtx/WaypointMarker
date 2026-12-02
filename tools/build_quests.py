@@ -12,7 +12,8 @@ It needs these folders of the two repositories: 1 RegionDescExtendedData, 4 Craf
 
 usage:
   build_quests.py <base 3-Core dir> <patches dir> <out.tsv> [--cache file] [--report] [--stamp "text"] [--flags file]
-  build_quests.py --selftest          checks the SQL reader and the emote walk, needs no data
+                  [--by-hand file]
+  build_quests.py --selftest          checks the SQL reader, the emote walk and the by-hand reader, needs no data
 
   --cache file   keeps the parsed database in a file (python pickle) so a second run starts in seconds.
                  Only ever point this at a file this script wrote itself.
@@ -20,6 +21,8 @@ usage:
                  solves, most solves (-1 = no limit), description, and K where creatures count their deaths
                  on the flag (- otherwise). Not part of the plugin: it is what the quest tracker's reading
                  of /myquests is checked against (tests/run_all.sh, step 6). The table itself is unchanged.
+  --by-hand file the quests written down by hand (see below). Without it: quests_by_hand.txt next to this
+                 script. "--by-hand none" leaves them out.
 
 The table the plugin embeds is this file's output, gzipped:  gzip -9n < out.tsv > res/quests.tsv.gz
 
@@ -39,6 +42,15 @@ own: an item a monster drops once a day, a chest that opens once a week, a key l
 named after the thing ("Legendary Key from Geraine", "Runed Chest (Locked Mid Holtburg Ruin)") and is one to
 four steps: the way to the thing. They exist so that the quest tracker has somewhere to send you when such a
 timer runs out, and a search for the thing finds where it is.
+
+Quests written down by hand. A quest that ends in a quest flag and not in a reward (getting flagged for a
+portal, say) is nothing the walk above finds: no script hands anything out at its end. Such quests are
+listed in quests_by_hand.txt, one line to a step, by the class ids of the things the steps are done at.
+This tool turns them into steps like any other: the names, the places, the level and what the game says
+come from the database, and every line is held against it (does that NPC stamp this flag, does this
+monster drop that key, does the key fit that lock, does the portal ask for a flag an earlier step gives,
+does everything stand where the portal before it leads). A line the database doesn't bear out stops the
+build. The file's own top says how its lines are written.
 
 Output lines (tab separated):
   #  comment / version line
@@ -66,7 +78,8 @@ Output lines (tab separated):
         z is "?" when the height is not in the data (wilderness spawns).
         A monster gets its thickest places, a few landblocks apart; an NPC every spot it stands at.
   Q  id  name  kind  level  maxlevel  repeat  reward  search
-        one quest. kind: k = kill task, g = hand-in, t = task from an NPC, o = an object in the world;
+        one quest. kind: k = kill task, g = hand-in, t = task from an NPC, o = an object in the world,
+        f = one that ends in a quest flag (written down by hand, see above);
         followed by c when the chain was longer than this tool follows, h when a step has no known place.
         level / maxlevel = character level limits (0 = none). repeat = seconds until it can be done again
         (0 = any time, -1 = once): the longest wait of any flag a way to the reward stamps and asks about, or,
@@ -204,6 +217,10 @@ ACTION_FIELDS = frozenset((
     "percent", "spell_Id", "weenie_Class_Id", "stack_Size", "obj_Cell_Id", "origin_X", "origin_Y", "origin_Z"))
 
 
+D_LINK_ONE, D_LINK_TWO = 31, 48          # LinkedPortalOne, LinkedPortalTwo: the portals a summon spell of the thing's opens
+DATA_FORM = 2                            # the form of what load_world hands back: a cache of another form is read anew
+
+
 def load_weenie(text):
     w = None
     last = None
@@ -213,7 +230,7 @@ def load_weenie(text):
                 return None
             r = dict(zip(cols, rows[0]))
             w = {"wcid": r["class_Id"], "cls": r.get("class_Name"), "type": r.get("type"), "name": None,
-                 "ints": {}, "bools": {}, "strs": {}, "pos": {},
+                 "ints": {}, "bools": {}, "strs": {}, "pos": {}, "links": {},
                  "emotes": [], "create": [], "gens": []}
         elif w is None:
             continue
@@ -226,6 +243,10 @@ def load_weenie(text):
         elif table == "weenie_properties_string":
             for r in rows:
                 w["strs"][r[1]] = r[2]
+        elif table == "weenie_properties_d_i_d":
+            for r in rows:
+                if r[1] in (D_LINK_ONE, D_LINK_TWO):
+                    w["links"][r[1]] = r[2]                # the portal a summon spell of this thing's opens
         elif table == "weenie_properties_position":
             for r in rows:
                 d = dict(zip(cols, r))
@@ -331,7 +352,7 @@ def load_world(base, patches, say=None):
             % (len(weenies), len(quests), len(recipes), len(inst), sum(len(v) for v in enc.values()), len(events),
                time.time() - t0))
     return {"weenies": weenies, "quests": quests, "recipes": recipes, "cook": cook, "inst": inst, "links": links,
-            "enc": enc, "events": events}
+            "enc": enc, "events": events, "form": DATA_FORM}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -372,6 +393,7 @@ class World(object):
         self.sold = defaultdict(set)         # item wcid -> vendor wcids
         self.made = defaultdict(list)        # item wcid -> [(source wcid, target wcid)] recipes that make it
         self.skipped_event = 0
+        self.shown = {}                      # wcid -> the name the table shows it by, where that is not its own
         self._flat = {}
         self.started, self.stopped = set(), set()          # events some script switches on / off
         for w in self.W.values():
@@ -515,6 +537,8 @@ class World(object):
                 self.made[r["success_W_C_I_D"]].append((src, tgt))
 
     def name(self, wcid):
+        if wcid in self.shown:
+            return self.shown[wcid]
         w = self.W.get(wcid)
         return (w["name"] if w and w["name"] else "thing %d" % wcid)
 
@@ -873,6 +897,61 @@ def told_apart(thing, row):
     return " ".join(words)
 
 
+# ---------------------------------------------------------------------------------------------
+# quests written down by hand
+# ---------------------------------------------------------------------------------------------
+
+BY_HAND = "quests_by_hand.txt"
+P_DESTINATION, P_SUMMON = 2, 12          # kinds of position: where a portal leads, where a summoned portal appears
+I_MIN_LEVEL = 86
+A_CAST, A_CAST_INSTANT = 14, 19
+GATEWAY = 1955                           # what a summon spell puts in the world: a portal that shows as "Gateway"
+# The spells that summon a portal, and which of its caster's two linked portals each of them opens
+# (2 SpellTableExtendedData, the rows with a PortalSummonType: a folder this tool reads nothing else of).
+SUMMONS = {157: D_LINK_ONE, 158: D_LINK_ONE, 1637: D_LINK_ONE, 2028: D_LINK_ONE, 2040: D_LINK_ONE, 2709: D_LINK_ONE,
+           3592: D_LINK_ONE, 3764: D_LINK_ONE, 2648: D_LINK_TWO, 2649: D_LINK_TWO, 2650: D_LINK_TWO}
+THING = re.compile(r"(\d+)\s+(\S.*)\Z")
+
+
+class HandError(ValueError):
+    """A line of the by-hand file that can't be read, or that the database doesn't bear out."""
+
+
+class Hand(object):
+    """One quest of the by-hand file while its lines are read."""
+
+    def __init__(self, name, line):
+        self.name, self.line = name, line
+        self.final = ""          # the flag having done it stamps
+        self.steps = []
+        self.flags = set()       # flags the steps so far stamp
+        self.items = set()       # items the steps so far get
+        self.lo = 0              # the highest level a portal on the way asks for
+        self.inside = None       # the landblock the last portal led into; None = out in the world
+        self.led = ""            # that portal's name
+        self.killed = 0          # the monster the step just before killed, else 0
+
+
+def hand_lines(text):
+    """The lines of the by-hand file that say something: [(line number, kind of line, fields)].
+    A line that starts with # is a comment. Fields are set apart by |."""
+    out = []
+    for n, raw in enumerate(str(text or "").splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = [p.strip() for p in line.split("|")]
+        out.append((n, parts[0].lower(), parts[1:]))
+    return out
+
+
+def map_text(cell, x, y):
+    """Map coordinates the way the plugin writes them: "75.8N 70.2E"."""
+    ns = (((cell >> 16) & 0xFF) * 192 + y) / 240.0 - 101.95
+    ew = ((cell >> 24) * 192 + x) / 240.0 - 101.95
+    return "%.1f%s %.1f%s" % (abs(ns), "N" if ns >= 0 else "S", abs(ew), "E" if ew >= 0 else "W")
+
+
 class Builder(object):
     def __init__(self, world, leaves):
         self.world = world
@@ -961,6 +1040,7 @@ class Builder(object):
         self._score = {}
         self.missing_items = defaultdict(int)
         self.missing_flags = defaultdict(int)
+        self.summoned = set()                # (portal, monster): the portals by_hand gave a place, and whose death it is
 
     # --- small helpers -----------------------------------------------------------------------
 
@@ -1390,7 +1470,8 @@ class Builder(object):
             rep = max(rep, q.get("min_Delta") or 0)
         return rep
 
-    def build(self):
+    def build(self, hand=""):
+        """Every quest. hand = the text of the by-hand file ("" = none)."""
         self._twins = defaultdict(list)
         for i, l in enumerate(self.leaves):
             if self.live[i]:
@@ -1462,6 +1543,7 @@ class Builder(object):
         self.spread(quests)
         self.waits(quests)
         quests.extend(self.pickups(quests))
+        quests.extend(self.by_hand(hand, quests))
         return quests
 
     def waits(self, quests):
@@ -1726,6 +1808,211 @@ class Builder(object):
                 if n:
                     q["name"] = "%s #%d" % (name, n + 1)
 
+    # --- quests written down by hand ---------------------------------------------------------------
+
+    def by_hand(self, text, built, source=BY_HAND):
+        """The quests of the by-hand file (see the top of this file, and the file's own top), as quests like
+        the others. built = the quests made so far. Every line is held against the database; HandError says
+        which line it doesn't bear out. A gateway line gives its portal a place in the world (where its
+        monster's death summons it) and a name to show it by; a known line gives a quest that is made
+        already one more thing to be found by."""
+        W, world = self.W, self.world
+        quests, cur = [], [None]
+        taken = set(q["name"] for q in built)
+
+        def fail(n, why):
+            raise HandError("%s, line %d: %s" % (source, n, why))
+
+        def fields(n, f, counts, form):
+            if len(f) not in counts or not all(f):
+                fail(n, "this line reads: %s" % form)
+
+        def thing(n, field):
+            m = THING.match(field)
+            if not m:
+                fail(n, "\"%s\" should be a class id and the thing's name, like: 33542 Lanaith" % field)
+            wcid, name = int(m.group(1)), m.group(2).strip()
+            w = W.get(wcid)
+            if w is None:
+                fail(n, "the database has no class id %d" % wcid)
+            if w["name"] != name:
+                fail(n, "class id %d is \"%s\" in the database, not \"%s\"" % (wcid, w["name"], name))
+            return wcid, w
+
+        def stands(n, q, wcid, cells=None):
+            """The thing has a place, and it is where the portal before it leads."""
+            if cells is None:
+                cells = [s[0] for s in places_of(world, wcid)]
+            if not cells:
+                fail(n, "%s stands nowhere in the database" % world.name(wcid))
+            if q.inside is not None and not any(c >> 16 == q.inside for c in cells):
+                fail(n, "%s doesn't stand where %s leads (landblock %04X)" % (world.name(wcid), q.led, q.inside))
+
+        def asks(n, q, w):
+            need = flag(w["strs"].get(S_QUEST_NEEDED))
+            if need and need not in q.flags:
+                fail(n, "%s asks for the flag %s, which no step before it gives" % (w["name"], need))
+
+        def through(q, w):
+            """A step goes through this portal: its level, its own flag, and where the next steps are."""
+            q.lo = max(q.lo, w["ints"].get(I_MIN_LEVEL) or 0)
+            own = flag(w["strs"].get(S_QUEST))
+            if own:
+                q.flags.add(own)
+            dest = w["pos"].get(P_DESTINATION)
+            q.inside = dest[0] >> 16 if dest and not outdoors(dest[0]) else None
+            q.led = w["name"]
+
+        def close():
+            q, cur[0] = cur[0], None
+            if q is None:
+                return
+            if not q.steps:
+                fail(q.line, "the quest %s has no steps" % q.name)
+            if not q.final:
+                fail(q.line, "the quest %s has no flag line (the flag that having done it stamps)" % q.name)
+            if q.final not in q.flags:
+                fail(q.line, "no step of %s stamps its flag %s" % (q.name, q.final))
+            if q.name in taken:
+                fail(q.line, "the table has a quest called %s already" % q.name)
+            taken.add(q.name)
+            # what it is good for: the portals that ask for its flag
+            row = world.Q[q.final]
+            doors = sorted(o for o in W if W[o]["type"] == T_PORTAL and flag(W[o]["strs"].get(S_QUEST_NEEDED)) == q.final
+                           and self.placed(o))
+            if doors:
+                reward = "use of the %s portal" % join_names(W[o]["name"] for o in doors)
+                spots = [s for o in doors for s in places_of(world, o)]
+                if len(spots) == 1 and outdoors(spots[0][0]):
+                    reward += " at " + map_text(spots[0][0], spots[0][1], spots[0][2])
+            else:
+                reward = clean(row.get("message") or "")
+            low = (q.name + " " + reward + " " + " ".join(s.text for s in q.steps)).lower()
+            words = set(str(world.Q[f].get("message") or "").strip().lower() for f in q.flags if f in world.Q)
+            # what write() reads of a quest, and no more: the rest of what the other quests carry is for putting
+            # them together, which is done by now
+            quests.append({"name": q.name, "kind": "f", "steps": q.steps, "lo": q.lo, "hi": 0, "cut": False, "holes": 0,
+                           "reward": reward,
+                           "repeat": -1 if (row.get("max_Solves") or 0) == 1 else row.get("min_Delta") or 0,
+                           "marks": set([q.final]), "gates": set([q.final]),
+                           "search": " | ".join(sorted(w for w in words if w and w not in low and len(w) < 60))[:160]})
+            self.stats["quests written down by hand"] += 1
+
+        for n, kind, f in hand_lines(text):
+            if kind == "quest":
+                close()
+                fields(n, f, (1,), "quest | the quest's name")
+                cur[0] = Hand(f[0], n)
+                continue
+            if kind == "known":
+                # the name players know a quest by, where the table's own name for it is another: found by both
+                close()
+                fields(n, f, (2,), "known | the quest's own flag | the name players know the quest by")
+                mine = [o for o in built + quests if flag(f[0]) in o["gates"]]
+                if not mine:
+                    fail(n, "no quest of the table has %s as its own flag" % f[0])
+                for o in mine:
+                    if f[1].lower() not in (o["name"] + " | " + o["search"]).lower():
+                        o["search"] = (o["search"] + " | " if o["search"] else "") + f[1].lower()
+                continue
+            q = cur[0]
+            if q is None:
+                fail(n, "a quest line comes first")
+            killed, q.killed = q.killed, 0
+            if kind == "flag":
+                fields(n, f, (1,), "flag | the quest flag that having done it stamps")
+                if flag(f[0]) not in world.Q:
+                    fail(n, "the database has no quest flag %s" % f[0])
+                q.final = flag(f[0])
+            elif kind == "talk":
+                fields(n, f, (2,), "talk | class id and name of the NPC | the flag talking to it stamps")
+                wcid, w = thing(n, f[0])
+                runs = [i for i in self.setters.get(flag(f[1]), ()) if self.leaves[i].owner == wcid and self.leaves[i].cat == C_USE]
+                if not runs:
+                    fail(n, "using %s stamps no flag %s" % (w["name"], f[1]))
+                st = self.step_at(self.leaves[min(runs)], self.fx[min(runs)], None, "mid")
+                if st.kind != "T":
+                    fail(n, "%s is no NPC to talk to" % w["name"])
+                stands(n, q, wcid)
+                q.steps.append(st)
+                q.flags |= self.fx[min(runs)].stamps
+            elif kind == "portal":
+                fields(n, f, (1, 2), "portal | class id and name of the portal | a note for the step (may be left out)")
+                wcid, w = thing(n, f[0])
+                if w["type"] != T_PORTAL:
+                    fail(n, "%s is no portal" % w["name"])
+                stands(n, q, wcid)
+                asks(n, q, w)
+                q.steps.append(Step("E", "Go through %s%s" % (w["name"], " (%s)" % f[1] if len(f) == 2 else ""), [wcid]))
+                through(q, w)
+            elif kind == "loot":
+                fields(n, f, (2,), "loot | class id and name of the item | class id and name of the monster that drops it")
+                item, iw = thing(n, f[0])
+                wcid, w = thing(n, f[1])
+                chance = world.drops.get(item, {}).get(wcid)
+                if not chance:
+                    fail(n, "%s doesn't drop %s" % (w["name"], iw["name"]))
+                stands(n, q, wcid)
+                odds = "" if chance >= 0.5 else " (drops about 1 in %d)" % max(2, int(round(1.0 / chance)))
+                q.steps.append(Step("L", "Loot %s from %s%s" % (iw["name"], w["name"], odds), [wcid], 1, item))
+                q.items.add(item)
+            elif kind == "unlock":
+                fields(n, f, (2,), "unlock | class id and name of the door or chest | class id and name of the key")
+                wcid, w = thing(n, f[0])
+                key, kw = thing(n, f[1])
+                if not w["bools"].get(B_LOCKED):
+                    fail(n, "%s is not locked" % w["name"])
+                code = str(w["strs"].get(S_LOCK) or "").lower()
+                if not code or str(kw["strs"].get(S_KEY) or "").lower() != code:
+                    fail(n, "%s doesn't fit the lock of %s" % (kw["name"], w["name"]))
+                if key not in q.items:
+                    fail(n, "no step before this one gets %s" % kw["name"])
+                stands(n, q, wcid)
+                # the server's words when a key opens a lock: "The <name> has been unlocked." (ACE, Lock.cs)
+                q.steps.append(Step("U", "Unlock %s with %s" % (w["name"], kw["name"]), [wcid], 0, 0,
+                                    ("%s has been unlocked" % w["name"])[-32:].strip()))
+            elif kind == "kill":
+                fields(n, f, (1,), "kill | class id and name of the monster")
+                wcid, w = thing(n, f[0])
+                if w["type"] not in (T_CREATURE, T_COW) or w["bools"].get(B_ATTACKABLE) is False:
+                    fail(n, "%s can't be attacked" % w["name"])
+                stands(n, q, wcid)
+                q.steps.append(Step("D", "Kill %s" % w["name"], [wcid]))
+                q.killed = wcid
+            elif kind == "gateway":
+                fields(n, f, (2,), "gateway | class id and name of the portal | class id and name of the monster whose death summons it")
+                wcid, w = thing(n, f[0])
+                by, bw = thing(n, f[1])
+                if w["type"] != T_PORTAL:
+                    fail(n, "%s is no portal" % w["name"])
+                if by != killed:
+                    fail(n, "the line before has to be: kill | %d %s" % (by, bw["name"]))
+                links = [SUMMONS[a["spell_Id"]] for e in bw["emotes"] if e["cat"] == C_DEATH for a in e["acts"]
+                         if a.get("type") in (A_CAST, A_CAST_INSTANT) and a.get("spell_Id") in SUMMONS]
+                if not links:
+                    fail(n, "%s summons no portal when it dies" % bw["name"])
+                if not any(bw["links"].get(k) == wcid for k in links):
+                    fail(n, "the portal %s summons when it dies is not %s" % (bw["name"], w["name"]))
+                if self.placed(wcid) and not any(p == wcid for p, m in self.summoned):
+                    fail(n, "%s stands in the world as it is: that is a portal line" % w["name"])
+                asks(n, q, w)
+                # where it appears: the spot its summoner names for it, else where the summoner stands
+                cell, x, y, z = bw["pos"].get(P_SUMMON) or places_of(world, by)[0][:4]
+                stands(n, q, wcid, [cell])
+                if (wcid, by) not in self.summoned:        # two quests may end at the same one: it gets its place once
+                    self.summoned.add((wcid, by))
+                    world._put(wcid, cell, x, y, z)
+                gate = world.name(GATEWAY)
+                world.shown[wcid] = "%s to %s" % (gate, w["name"])
+                # the Gateway's own words in the database: it has to be used, walking through it does nothing
+                q.steps.append(Step("E", "Use the %s to %s that %s leaves behind (walking into it does nothing)"
+                                    % (gate, w["name"], bw["name"]), [wcid]))
+                through(q, w)
+            else:
+                fail(n, "\"%s\" is no kind of line this tool knows" % kind)
+        close()
+        return quests
+
 
 def level_text(lo, hi):
     if lo and hi:
@@ -1877,6 +2164,275 @@ def write(world, quests, out_path, stamp, say, common=()):
     say("wrote %s: %d quests, %d things, %d lines" % (out_path, len(quests), len(order), len(lines)))
 
 
+def toy_world():
+    """A world of a dozen things for the by-hand reader's checks: an NPC that stamps a flag, a portal that asks for
+    it and leads underground, a monster with a key, the door the key fits, a pillar whose death summons a portal."""
+    def thing(wcid, kind, name, **more):
+        w = {"wcid": wcid, "cls": "toy", "type": kind, "name": name, "ints": {}, "bools": {}, "strs": {S_NAME: name},
+             "pos": {}, "links": {}, "emotes": [], "create": [], "gens": []}
+        w.update(more)
+        return w
+
+    def script(cat, acts, quest=None):
+        return {"cat": cat, "prob": 1, "wcid": None, "quest": quest, "acts": acts}
+
+    hello = {"type": A_TELL, "message": "Welcome, friend, the way is open now."}
+    summon = lambda spell, how: [script(C_DEATH, [{"type": how, "spell_Id": spell}])]
+    things = [
+        thing(900, T_CREATURE, "Tess", bools={B_ATTACKABLE: False}, emotes=[
+            script(C_USE, [{"type": A_INQ, "message": "Open"}]),
+            script(C_QUEST_NO, [{"type": A_STAMP, "message": "Open"}, hello], "Open"),
+            script(C_QUEST_OK, [hello], "Open")]),
+        thing(901, T_PORTAL, "Deep Hole", strs={S_NAME: "Deep Hole", S_QUEST_NEEDED: "Open"}, ints={I_MIN_LEVEL: 80},
+              pos={P_DESTINATION: (0x01020100, 10, -10, 0)}),
+        thing(902, T_CREATURE, "Gate Keeper", bools={B_ATTACKABLE: True}, create=[(9, 903, 0, 0)]),
+        thing(903, T_KEY, "Rusty Key", strs={S_NAME: "Rusty Key", S_KEY: "RustyCode"}),
+        thing(904, T_DOOR, "Iron Door", strs={S_NAME: "Iron Door", S_LOCK: "rustycode"}, bools={B_LOCKED: True}),
+        thing(905, T_CREATURE, "Black Pillar", emotes=summon(157, A_CAST_INSTANT), links={D_LINK_ONE: 906},
+              pos={P_SUMMON: (0x01020107, 30, -40, -6)}),
+        thing(906, T_PORTAL, "Far Shore", strs={S_NAME: "Far Shore", S_QUEST: "Done"}, ints={I_MIN_LEVEL: 60},
+              pos={P_DESTINATION: (0x80800019, 50, 50, 0)}),
+        thing(907, T_PORTAL, "Shore Gate", strs={S_NAME: "Shore Gate", S_QUEST_NEEDED: "Done"}),
+        thing(908, T_CREATURE, "Stray Cat", bools={B_ATTACKABLE: True}),
+        thing(909, T_KEY, "Wrong Key", strs={S_NAME: "Wrong Key", S_KEY: "Other"}),
+        thing(910, T_DOOR, "Open Door", strs={S_NAME: "Open Door", S_LOCK: "rustycode"}, bools={B_LOCKED: False}),
+        thing(911, T_CREATURE, "Ghost", bools={B_ATTACKABLE: True}),
+        thing(912, T_CREATURE, "Twin Pillar", emotes=summon(157, A_CAST_INSTANT), links={D_LINK_ONE: 907}),
+        thing(913, T_CREATURE, "Lone Pillar", emotes=summon(158, A_CAST), links={D_LINK_ONE: 914}),
+        thing(914, T_PORTAL, "Lone Road", strs={S_NAME: "Lone Road", S_QUEST: "Other"}),
+        thing(915, T_CREATURE, "Second Pillar", emotes=summon(2648, A_CAST_INSTANT), links={D_LINK_ONE: 906, D_LINK_TWO: 914}),
+        thing(916, T_CREATURE, "Quiet Pillar", emotes=[script(C_DEATH, [{"type": A_CAST_INSTANT, "spell_Id": 1}]),
+                                                         script(C_USE, [{"type": A_CAST_INSTANT, "spell_Id": 157}])],
+              links={D_LINK_ONE: 914}),
+        thing(917, T_CHEST, "Old Chest", emotes=[script(C_USE, [{"type": A_STAMP, "message": "Open"}])]),
+        thing(918, T_CREATURE, "Rare Cat", bools={B_ATTACKABLE: True}, create=[(9, 903, 0, 0.25)]),
+        thing(920, T_PORTAL, "Barred Road", strs={S_NAME: "Barred Road", S_QUEST: "Other", S_QUEST_NEEDED: "Open"}),
+        thing(921, T_CREATURE, "Barred Pillar", emotes=summon(157, A_CAST_INSTANT), links={D_LINK_ONE: 920}),
+        thing(922, T_CREATURE, "Odd Pillar", emotes=summon(157, A_CAST_INSTANT), links={D_LINK_ONE: 923},
+              pos={P_SUMMON: (0x01030107, 30, -40, -6)}),
+        thing(923, T_PORTAL, "Odd Road", strs={S_NAME: "Odd Road", S_QUEST: "Done"}),
+        thing(924, T_CREATURE, "Dying Bell", bools={B_ATTACKABLE: True}, emotes=[script(C_DEATH, [{"type": A_STAMP, "message": "Open"}])]),
+        thing(925, T_CHEST, "Sealed Chest", strs={S_NAME: "Sealed Chest", S_QUEST_NEEDED: "Done"}),     # asks for the flag, and is no portal
+        thing(926, T_PORTAL, "Lost Gate", strs={S_NAME: "Lost Gate", S_QUEST_NEEDED: "Done"}),          # a portal that stands nowhere
+        thing(927, T_PORTAL, "Inner Gate", strs={S_NAME: "Inner Gate", S_QUEST_NEEDED: "Third"}),       # one that stands indoors
+        thing(928, T_PORTAL, "Third Road", strs={S_NAME: "Third Road", S_QUEST: "Third"}),
+        thing(929, T_CREATURE, "Third Pillar", emotes=summon(157, A_CAST_INSTANT), links={D_LINK_ONE: 928}),
+        thing(930, T_CREATURE, "Hidden Keeper", bools={B_ATTACKABLE: True}, create=[(9, 903, 0, 0)]),   # drops the key, stands nowhere
+        thing(931, T_DOOR, "Barred Door", bools={B_LOCKED: True}),                                      # locked, and no key's code on it
+        thing(932, T_KEY, "Blank Key"),
+        thing(933, T_DOOR, "Far Door", strs={S_NAME: "Far Door", S_LOCK: "rustycode"}, bools={B_LOCKED: True}),
+        thing(919, T_DOOR, "Great Bronze Door of the Deep", strs={S_NAME: "Great Bronze Door of the Deep", S_LOCK: "RUSTYCODE"},
+              bools={B_LOCKED: True}),
+        thing(GATEWAY, T_PORTAL, "Gateway"),
+    ]
+    still = (1, 0, 0, 0, False)
+    inst = {0x7F7F: [(1, 900, 0x7F7F0019, 100, 100, 10) + still, (2, 901, 0x7F7F001A, 110, 100, 10) + still,
+                     (3, 908, 0x7F7F0019, 90, 90, 10) + still, (4, 912, 0x7F7F0011, 60, 12, 10) + still,
+                     (5, 913, 0x7F7F0012, 60, 30, 10) + still, (6, 915, 0x7F7F0013, 60, 60, 10) + still,
+                     (7, 916, 0x7F7F0014, 60, 80, 10) + still, (8, 917, 0x7F7F0015, 60, 100, 10) + still,
+                     (14, 918, 0x7F7F0016, 60, 120, 10) + still, (15, 919, 0x7F7F0017, 60, 150, 10) + still,
+                     (16, 921, 0x7F7F0018, 60, 170, 10) + still, (17, 924, 0x7F7F0021, 100, 12, 10) + still,
+                     (19, 925, 0x7F7F0022, 100, 30, 10) + still, (20, 929, 0x7F7F0023, 100, 60, 10) + still,
+                     (22, 931, 0x7F7F0024, 100, 80, 10) + still],
+            0x0102: [(9, 902, 0x01020105, 20, -20, 0) + still, (10, 904, 0x01020106, 25, -20, 0) + still,
+                     (11, 905, 0x01020107, 30, -45, -6) + still, (12, 910, 0x01020108, 40, -20, 0) + still,
+                     (18, 922, 0x01020109, 50, -45, -6) + still, (21, 927, 0x0102010A, 60, -45, -6) + still],
+            0x8080: [(13, 907, 0x80800021, 108, 12, 3) + still]}
+    flags = {"open": {"name": "Open", "min_Delta": 0, "max_Solves": 1, "message": "May use the Deep Hole"},
+             "done": {"name": "Done", "min_Delta": 0, "max_Solves": 1, "message": "Reached the Far Shore"},
+             "other": {"name": "Other", "min_Delta": 3600, "max_Solves": -1, "message": "Walked the Lone Road"},
+             "third": {"name": "Third", "min_Delta": 0, "max_Solves": 1, "message": "Third Road"}}
+    return World({"weenies": dict((w["wcid"], w) for w in things), "quests": flags, "recipes": {}, "cook": {},
+                  "inst": inst, "links": {}, "enc": {}, "events": {}, "form": DATA_FORM})
+
+
+FAR_SHORE = """# a comment, and an empty line after it
+
+Quest   | Far Shore Flagging
+flag    | Done
+talk    | 900 Tess | Open
+portal  | 901 Deep Hole | mind the drop # and this is no comment
+loot    | 903 Rusty Key | 902 Gate Keeper
+unlock  | 904 Iron Door | 903 Rusty Key
+kill    | 905 Black Pillar
+gateway | 906 Far Shore | 905 Black Pillar
+"""
+
+
+def selftest_by_hand():
+    assert hand_lines("# x\n\n  Quest |  A  B \n kill|1 C|\n") == [(3, "quest", ["A  B"]), (4, "kill", ["1 C", ""])]
+    assert hand_lines(None) == [] and hand_lines("") == []
+    assert map_text(0xD7DE000A, 42.08, 35.96) == "75.8N 70.2E" and map_text(0x20300019, 100, 100) == "63.1S 75.9W"
+
+    def build(text, taken=()):
+        world = toy_world()
+        b = Builder(world, all_leaves(world))
+        b.build()
+        return world, b, b.by_hand(text, [{"name": name, "gates": set(), "search": ""} for name in taken])
+
+    lone_road = "quest | Lone Road\nflag | Other\nkill | 913 Lone Pillar\ngateway | 914 Lone Road | 913 Lone Pillar\n"
+    world, b, quests = build(FAR_SHORE + lone_road)
+    assert [q["name"] for q in quests] == ["Far Shore Flagging", "Lone Road"], quests
+    q = quests[0]
+    assert [(s.kind, s.text, s.count, s.item, s.say, s.objs) for s in q["steps"]] == [
+        ("T", "Talk to Tess", 0, 0, "@Welcome, friend, the way is open", [900]),
+        ("E", "Go through Deep Hole (mind the drop # and this is no comment)", 0, 0, "", [901]),
+        ("L", "Loot Rusty Key from Gate Keeper", 1, 903, "", [902]),
+        ("U", "Unlock Iron Door with Rusty Key", 0, 0, "Iron Door has been unlocked", [904]),
+        ("D", "Kill Black Pillar", 0, 0, "", [905]),
+        ("E", "Use the Gateway to Far Shore that Black Pillar leaves behind (walking into it does nothing)", 0, 0, "", [906]),
+    ], [(s.kind, s.text, s.count, s.item, s.say, s.objs) for s in q["steps"]]
+    assert (q["kind"], q["lo"], q["hi"], q["repeat"], q["cut"], q["holes"]) == ("f", 80, 0, -1, False, 0), q     # the highest level on the way
+    assert q["reward"] == "use of the Shore Gate portal at 0.5N 0.9E", q["reward"]
+    assert q["marks"] == set(["done"]) and q["gates"] == set(["done"])
+    assert sorted(q) == ["cut", "gates", "hi", "holes", "kind", "lo", "marks", "name", "repeat", "reward", "search", "steps"], sorted(q)
+    assert q["search"] == "may use the deep hole | reached the far shore", q["search"]
+    # the summoned portal: it stands where its summoner says, and shows as what the game calls it
+    assert places_of(world, 906) == [(0x01020107, 30, -40, -6, 1)], places_of(world, 906)
+    assert world.name(906) == "Gateway to Far Shore" and world.name(905) == "Black Pillar" and world.name(4) == "thing 4"
+    # ...or where the summoner stands, when it names no spot; a flag with a wait, and one no portal asks for
+    lone = quests[1]
+    assert places_of(world, 914) == [(0x7F7F0012, 60, 30, 10, 1)] and lone["lo"] == 0 and lone["repeat"] == 3600
+    assert lone["reward"] == "Walked the Lone Road" and lone["search"] == "", lone
+    assert b.stats["quests written down by hand"] == 2
+    # the table's rows for them
+    import tempfile
+    fd, path = tempfile.mkstemp(suffix=".tsv")
+    os.close(fd)
+    try:
+        write(world, quests[:1], path, "toy", lambda text: None)
+        rows = open(path, encoding="utf-8").read().split("\n")
+    finally:
+        os.remove(path)
+    assert rows[2] == "F\tdone\tt\t1" and "O\t6\tGateway to Far Shore" in rows and "A\t01020107\t30\t-40\t-6\t1" in rows, rows
+    assert rows[rows.index("O\t1\tTess") + 1] == "A\t7F7F0019\t100\t100\t10\t1"
+    assert "Q\t1\tFar Shore Flagging\tf\t80\t0\t-1\tuse of the Shore Gate portal at 0.5N 0.9E\tmay use the deep hole | reached the far shore" in rows
+    assert "S\tU\t0\t0\t\tUnlock Iron Door with Rusty Key\tIron Door has been unlocked\t4" in rows
+    assert "S\tL\t1\t903\tRusty Key\tLoot Rusty Key from Gate Keeper\t\t3" in rows and len([r for r in rows if r.startswith("F\t")]) == 1
+
+    # a known line: the name players know a quest by is one more thing to find it by. A quest of the table's own,
+    # by the flag that is its own; one of this file's, further up; a name that is there already changes nothing.
+    world = toy_world()
+    b = Builder(world, all_leaves(world))
+    b.build()
+    old = [{"name": "Tess: 5 xp", "gates": set(["open"]), "search": "may use the deep hole"},
+           {"name": "The Opening", "gates": set(["open", "other"]), "search": ""},
+           {"name": "Someone Else", "gates": set(["open"]), "search": "the opening"},
+           {"name": "Plain", "gates": set(["open"]), "search": ""},
+           {"name": "Another Flag's", "gates": set(["other"]), "search": ""}]
+    made = b.by_hand("known | Open | The Opening\n" + FAR_SHORE + "known | Done | Shore Run\nknown | done | far shore\n", old)
+    assert [o["search"] for o in old] == ["may use the deep hole | the opening", "", "the opening", "the opening", ""], old
+    assert made[0]["search"] == "may use the deep hole | reached the far shore | shore run", made[0]["search"]
+    # build() takes them in, after its own
+    world = toy_world()
+    b = Builder(world, all_leaves(world))
+    assert [q["name"] for q in b.build(FAR_SHORE)] == ["Far Shore Flagging"] and b.stats["quests written down by hand"] == 1
+    world = toy_world()
+    assert Builder(world, all_leaves(world)).build() == []
+    # the portal that asks for the flag stands indoors: named, with no map coordinates (and a flag's own words, when
+    # they are in the quest already, are no search words)
+    world, b, quests = build("quest | Third\nflag | Third\nkill | 929 Third Pillar\ngateway | 928 Third Road | 929 Third Pillar\n")
+    assert quests[0]["reward"] == "use of the Inner Gate portal" and quests[0]["search"] == "", quests[0]
+
+    # every line is held against the database: what it doesn't bear out stops the build, and says where
+    def refused(text, line, why, taken=()):
+        try:
+            build(text, taken)
+        except HandError as e:
+            assert str(e).startswith("%s, line %d: " % (BY_HAND, line)) and why in str(e), (str(e), line, why)
+            return
+        raise AssertionError("not refused: %r" % text)
+
+    def swap(old, new):
+        assert FAR_SHORE.count(old) == 1, old
+        return FAR_SHORE.replace(old, new)
+
+    refused(swap("900 Tess", "900 Bess"), 5, 'class id 900 is "Tess" in the database, not "Bess"')
+    refused(swap("905 Black Pillar\ngateway", "999 Nobody\ngateway"), 9, "the database has no class id 999")
+    refused(swap("kill    | 905 Black Pillar", "kill    | Black Pillar"), 9, "should be a class id and the thing's name")
+    refused(swap("| 900 Tess | Open", "| 900 Tess | Done"), 5, "using Tess stamps no flag Done")
+    refused(swap("| 900 Tess | Open", "| 917 Old Chest | Open"), 5, "Old Chest is no NPC to talk to")
+    refused(swap("| 900 Tess | Open", "| 908 Stray Cat | Open"), 5, "using Stray Cat stamps no flag Open")
+    refused(swap("| 900 Tess | Open", "| 924 Dying Bell | Open"), 5, "using Dying Bell stamps no flag Open")
+    refused(swap("talk    | 900 Tess | Open\n", ""), 5, "Deep Hole asks for the flag open, which no step before it gives")
+    refused(swap("portal  | 901 Deep Hole", "portal  | 900 Tess"), 6, "Tess is no portal")
+    refused(swap("902 Gate Keeper", "908 Stray Cat"), 7, "Stray Cat doesn't drop Rusty Key")
+    refused(swap("loot    | 903 Rusty Key | 902 Gate Keeper", "kill    | 908 Stray Cat"), 7, "Stray Cat doesn't stand where Deep Hole leads (landblock 0102)")
+    refused(swap("unlock  | 904 Iron Door | 903 Rusty Key", "unlock  | 904 Iron Door | 909 Wrong Key"), 8, "Wrong Key doesn't fit the lock of Iron Door")
+    refused(swap("unlock  | 904 Iron Door", "unlock  | 910 Open Door"), 8, "Open Door is not locked")
+    refused(swap("unlock  | 904 Iron Door", "unlock  | 902 Gate Keeper"), 8, "Gate Keeper is not locked")
+    refused(swap("unlock  | 904 Iron Door", "unlock  | 931 Barred Door"), 8, "Rusty Key doesn't fit the lock of Barred Door")
+    refused("quest | Q\nflag | Open\nunlock | 931 Barred Door | 932 Blank Key\n", 3, "Blank Key doesn't fit the lock of Barred Door")
+    refused("quest | Q\nflag | Other\nloot | 903 Rusty Key | 918 Rare Cat\nunlock | 933 Far Door | 903 Rusty Key\n", 4, "Far Door stands nowhere in the database")
+    refused("quest | Q\nflag | Other\nloot | 903 Rusty Key | 930 Hidden Keeper\n", 3, "Hidden Keeper stands nowhere in the database")
+    refused("quest | Q\nflag | Done\nportal | 906 Far Shore\n", 3, "Far Shore stands nowhere in the database")
+    refused("known | Done | Shore Run\n" + FAR_SHORE, 1, "no quest of the table has Done as its own flag")
+    refused(FAR_SHORE + "known | Done\n", 11, "this line reads: known |")
+    refused(swap("flag    | Done\n", "") + "known | Done | Shore Run\n", 3, "the quest Far Shore Flagging has no flag line")
+    refused(swap("loot    | 903 Rusty Key | 902 Gate Keeper\n", ""), 7, "no step before this one gets Rusty Key")
+    refused(swap("kill    | 905 Black Pillar\n", ""), 9, "the line before has to be: kill | 905 Black Pillar")
+    refused(swap("kill    | 905 Black Pillar\n", "kill    | 905 Black Pillar\nflag | Done\n"), 11, "the line before has to be: kill | 905 Black Pillar")
+    refused(swap("gateway | 906 Far Shore", "gateway | 901 Deep Hole"), 10, "the portal Black Pillar summons when it dies is not Deep Hole")
+    refused(swap("gateway | 906 Far Shore", "gateway | 903 Rusty Key"), 10, "Rusty Key is no portal")
+    refused(swap("kill    | 905 Black Pillar\ngateway | 906 Far Shore | 905 Black Pillar", "kill    | 902 Gate Keeper\ngateway | 906 Far Shore | 902 Gate Keeper"),
+            10, "Gate Keeper summons no portal when it dies")
+    refused(swap("flag    | Done\n", ""), 3, "the quest Far Shore Flagging has no flag line")
+    refused(swap("flag    | Done", "flag    | Other"), 3, "no step of Far Shore Flagging stamps its flag other")
+    refused(swap("flag    | Done", "flag    | Nope"), 4, "the database has no quest flag Nope")
+    refused(swap("Quest   | Far Shore Flagging\n", ""), 3, "a quest line comes first")
+    refused(swap("kill    | 905", "dance   | 905"), 9, '"dance" is no kind of line this tool knows')
+    refused(FAR_SHORE, 3, "the table has a quest called Far Shore Flagging already", ["Far Shore Flagging"])
+    refused(FAR_SHORE + FAR_SHORE, 13, "the table has a quest called Far Shore Flagging already")
+    refused(swap("kill    | 905 Black Pillar", "kill"), 9, "this line reads: kill | class id and name of the monster")
+    refused(swap("| 900 Tess | Open", "| 900 Tess"), 5, "this line reads: talk |")
+    refused(swap("| 900 Tess | Open", "| 900 Tess |"), 5, "this line reads: talk |")
+    refused(swap("| mind the drop # and this is no comment", "| a | b"), 6, "this line reads: portal |")
+    refused(swap("Quest   | Far Shore Flagging", "quest"), 3, "this line reads: quest | the quest's name")
+    refused(swap("flag    | Done", "flag    | Done | Open"), 4, "this line reads: flag |")
+    refused(swap("loot    | 903 Rusty Key | 902 Gate Keeper", "loot    | 903 Rusty Key"), 7, "this line reads: loot |")
+    refused(swap("unlock  | 904 Iron Door | 903 Rusty Key", "unlock  | 904 Iron Door"), 8, "this line reads: unlock |")
+    refused(swap("gateway | 906 Far Shore | 905 Black Pillar", "gateway | 906 Far Shore"), 10, "this line reads: gateway |")
+    refused("quest | Empty\nflag | Done\nquest | Next\n", 1, "the quest Empty has no steps")
+    refused("quest | Empty\nflag | Done\n", 1, "the quest Empty has no steps")
+    refused("quest | Q\nflag | Open\nkill | 900 Tess\n", 3, "Tess can't be attacked")
+    refused("quest | Q\nflag | Open\nkill | 903 Rusty Key\n", 3, "Rusty Key can't be attacked")
+    refused("quest | Q\nflag | Open\nkill | 911 Ghost\n", 3, "Ghost stands nowhere in the database")
+    refused("quest | Q\nflag | Done\nkill | 912 Twin Pillar\ngateway | 907 Shore Gate | 912 Twin Pillar\n", 4, "Shore Gate stands in the world as it is: that is a portal line")
+    refused("quest | Q\nflag | Other\nkill | 915 Second Pillar\ngateway | 906 Far Shore | 915 Second Pillar\n", 4, "the portal Second Pillar summons when it dies is not Far Shore")
+    refused("quest | Q\nflag | Other\nkill | 916 Quiet Pillar\ngateway | 914 Lone Road | 916 Quiet Pillar\n", 4, "Quiet Pillar summons no portal when it dies")
+    refused("quest | Q\nflag | Done\nkill | 915 Second Pillar\ngateway | 914 Lone Road | 915 Second Pillar\n", 1, "no step of Q stamps its flag done")
+    # a portal line without a note; and past a portal that leads out into the open, a step can be anywhere
+    world, b, quests = build(swap(" | mind the drop # and this is no comment", "") + "kill | 908 Stray Cat\n")
+    assert [s.text for s in quests[0]["steps"]][1::5] == ["Go through Deep Hole", "Kill Stray Cat"], [s.text for s in quests[0]["steps"]]
+    # a summoned portal that asks for a flag itself: an earlier step has to give it
+    barred = "kill | 921 Barred Pillar\ngateway | 920 Barred Road | 921 Barred Pillar\n"
+    refused("quest | Q\nflag | Other\n" + barred, 4, "Barred Road asks for the flag open, which no step before it gives")
+    world, b, quests = build("quest | Q\nflag | Other\ntalk | 900 Tess | Open\n" + barred)
+    assert len(quests[0]["steps"]) == 3 and world.name(920) == "Gateway to Barred Road"
+    # ...and one whose summoner names a spot for it outside the dungeon the steps are in
+    refused(swap("kill    | 905 Black Pillar\ngateway | 906 Far Shore | 905 Black Pillar", "kill    | 922 Odd Pillar\ngateway | 923 Odd Road | 922 Odd Pillar"),
+            10, "Odd Road doesn't stand where Deep Hole leads (landblock 0102)")
+    # a drop that is no sure thing says its odds; a long name leaves the end of the server's line about the lock
+    world, b, quests = build("quest | Odds\nflag | Other\nloot | 903 Rusty Key | 918 Rare Cat\nunlock | 919 Great Bronze Door of the Deep | 903 Rusty Key\n"
+                             "kill | 913 Lone Pillar\ngateway | 914 Lone Road | 913 Lone Pillar\n")
+    assert [(s.kind, s.text, s.say) for s in quests[0]["steps"][:2]] == [
+        ("L", "Loot Rusty Key from Rare Cat (drops about 1 in 4)", ""),
+        ("U", "Unlock Great Bronze Door of the Deep with Rusty Key", "or of the Deep has been unlocked")], quests[0]["steps"][1].say
+    assert quests[0]["steps"][0].item == 903 and quests[0]["steps"][0].count == 1 and quests[0]["steps"][1].item == 0
+    # Two quests may end at the same summoned portal. By the same monster: it stands there once. By another one (here
+    # by the second of that one's two linked portals, which its spell picks): it can appear at either's place.
+    world, b, quests = build(lone_road + lone_road.replace("quest | Lone Road", "quest | Lone Road Again"))
+    assert len(quests) == 2 and places_of(world, 914) == [(0x7F7F0012, 60, 30, 10, 1)], places_of(world, 914)
+    world, b, quests = build(lone_road + "quest | Second Road\nflag | Other\nkill | 915 Second Pillar\ngateway | 914 Lone Road | 915 Second Pillar\n")
+    assert quests[1]["steps"][1].objs == [914] and places_of(world, 914) == [(0x7F7F0012, 60, 30, 10, 1), (0x7F7F0013, 60, 60, 10, 1)]
+    assert quests[1]["steps"][1].text == "Use the Gateway to Lone Road that Second Pillar leaves behind (walking into it does nothing)"
+    # a loader's row of the two linked portals, and nothing else of that table
+    w = load_weenie("INSERT INTO `weenie` (`class_Id`, `class_Name`, `type`, `last_Modified`)\nVALUES (7, 'toy', 10, '2021-11-01 00:00:00');\n"
+                    "INSERT INTO `weenie_properties_d_i_d` (`object_Id`, `type`, `value`)\n"
+                    "VALUES (7,   1, 0x020015CE) /* Setup */\n     , (7,  31,      70110) /* LinkedPortalOne */\n     , (7,  48, 5) /* LinkedPortalTwo */;\n")
+    assert w["links"] == {D_LINK_ONE: 70110, D_LINK_TWO: 5}, w["links"]
+
+
 def selftest():
     text = ("INSERT INTO `weenie` (`class_Id`, `class_Name`, `type`, `last_Modified`)\n"
             "VALUES (900, 'test-npc', 10, '2005-02-09 10:00:00') /* Creature */;\n"
@@ -1923,6 +2479,7 @@ def selftest():
                                         {"type": 10, "message": "   "}])).says
     assert heard == [(True, "Told to you alone, in chat."), (False, "Shown to you alone, in chat."),
                      (False, "Said aloud for all to hear.")], heard
+    selftest_by_hand()
     print("selftest ok")
 
 
@@ -1935,17 +2492,27 @@ def main():
     cache = flags[flags.index("--cache") + 1] if "--cache" in flags else None
     stamp = flags[flags.index("--stamp") + 1] if "--stamp" in flags else "no stamp"
     flags_out = flags[flags.index("--flags") + 1] if "--flags" in flags else None
-    args = [a for a in args if a not in (cache, stamp, flags_out)]
+    hand_path = flags[flags.index("--by-hand") + 1] if "--by-hand" in flags else None
+    args = [a for a in args if a not in (cache, stamp, flags_out, hand_path)]
     base_dir, patch_dir, out_path = args[:3]
+    if hand_path is None:
+        hand_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), BY_HAND)
+    # a file that is not there is an error, not an empty list: the table would come out short and say nothing
+    hand = "" if hand_path == "none" else read(hand_path)
 
     def say(text):
         sys.stderr.write(text + "\n")
 
+    data = None
     if cache and os.path.isfile(cache):
         with open(cache, "rb") as f:
             data = pickle.load(f)
-        say("read the cache %s" % cache)
-    else:
+        if isinstance(data, dict) and data.get("form") == DATA_FORM:
+            say("read the cache %s" % cache)
+        else:
+            say("the cache %s was written by another form of this tool: reading the database anew" % cache)
+            data = None
+    if data is None:
         data = load_world(base_dir, patch_dir, say)
         if cache:
             with open(cache, "wb") as f:
@@ -1954,9 +2521,13 @@ def main():
     world = World(data)
     leaves = all_leaves(world)
     builder = Builder(world, leaves)
-    quests = builder.build()
-    say("%d ways through %d scripts, %d quests in %.0f s" % (len(leaves), sum(1 for w in world.W.values() if w["emotes"]),
-                                                       len(quests), time.time() - t0))
+    try:
+        quests = builder.build(hand)
+    except HandError as e:
+        sys.exit("build_quests: %s" % e)
+    say("%d ways through %d scripts, %d quests in %.0f s, %d of them written down by hand (%s)"
+        % (len(leaves), sum(1 for w in world.W.values() if w["emotes"]), len(quests), time.time() - t0,
+           builder.stats["quests written down by hand"], os.path.basename(hand_path)))
     write(world, quests, out_path, stamp, say, builder.common)
     if flags_out:
         with open(flags_out, "w", encoding="utf-8", newline="\n") as f:
