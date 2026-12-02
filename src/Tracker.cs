@@ -1,5 +1,6 @@
 // WaypointMarker - Copyright (C) 2026 asalehtx
 // SPDX-License-Identifier: AGPL-3.0-only (see LICENSE)
+// Additional terms under section 7 of that license apply: see "Additional terms" in NOTICE.md.
 // Tracker.cs - the quest tracker's data: what the server's /myquests command prints for this character.
 //
 // One line of it (ACE's format, which follows GDLE's so that plugins can read both):

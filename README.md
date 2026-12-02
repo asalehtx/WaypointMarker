@@ -164,6 +164,7 @@ The window (a "Waypoint" entry in Decal's bar, or in Virindi's) has the same thi
                            against yours
 /wp test | test off        a row of samples of every part, 12 m ahead
 /wp status                 what's marked, what's drawn, the quest, any errors
+/wp about                  who made this, the license, where the source is
 /wp help
 ```
 
@@ -248,6 +249,8 @@ Copyright (C) 2026 asalehtx
 WaypointMarker is free software. You can redistribute it and modify it under the terms of the GNU Affero General Public License, version 3, as published by the Free Software Foundation. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. The full text is in [LICENSE](LICENSE).
 
 In plain words, and the LICENSE file is what counts: you may use it, read it, change it and share it. If you pass it on, changed or not, you pass on the source too, under this same license, with the copyright and license notices left in.
+
+From version 1.12.1 on, two terms are added under section 7 of that license, for WaypointMarker's own material. The author credit (the copyright line above and this repository's address) stays in the source, in the DLL's file properties and in what the plugin shows. And a changed version is marked as changed and is not passed off as the original. [NOTICE.md](NOTICE.md) has the exact wording under "Additional terms".
 
 Some parts come from other people and keep their own terms: the place and quest data are derived from ACE's world database (AGPL-3.0), and the window wrapper in `src/VirindiViews` is Virindi's (MIT). [NOTICE.md](NOTICE.md) has the full list.
 

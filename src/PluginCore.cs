@@ -1,5 +1,6 @@
 // WaypointMarker - Copyright (C) 2026 asalehtx
 // SPDX-License-Identifier: AGPL-3.0-only (see LICENSE)
+// Additional terms under section 7 of that license apply: see "Additional terms" in NOTICE.md.
 // PluginCore.cs - the Decal plugin: wires game events to the Engine and gives it the game's data.
 using System;
 using System.Collections.Generic;

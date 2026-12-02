@@ -1,5 +1,6 @@
 // WaypointMarker - Copyright (C) 2026 asalehtx
 // SPDX-License-Identifier: AGPL-3.0-only (see LICENSE)
+// Additional terms under section 7 of that license apply: see "Additional terms" in NOTICE.md.
 // Offline tests for WaypointMarker. No game client and no Decal: the Engine runs against a fake game and a fake drawer.
 // Build and run: tests/run_all.sh
 using System;
@@ -2132,7 +2133,36 @@ public static partial class Tests
         g.Me = new AcPos(0xBB9D0019, 100, 100, 60);
 
         e.Command("");
-        Check("help", g.Said("WaypointMarker " + Engine.Version + ". ") && g.Count("/wp") >= 5 && !g.Said("contract16") && !g.Said("2d") && g.Said("label|shadow|camera|pin|snap|npcs on|off"));
+        Check("help", g.Said("WaypointMarker " + Engine.Version + ", ") && g.Count("/wp") >= 5 && !g.Said("contract16") && !g.Said("2d") && g.Said("label|shadow|camera|pin|snap|npcs on|off"));
+
+        // 1.12.1: whose it is. The words are held letter for letter: they are the notices NOTICE.md says have to stay.
+        Check("the copyright line, where the source is, and the version", Engine.Copyright == "Copyright (C) 2026 asalehtx"
+            && Engine.Home == "https://github.com/asalehtx/WaypointMarker" && Engine.Version == "1.12.1");
+        Check("help starts with whose it is", g.Chat.Count == 10 && g.Chat[0] == "[WP] WaypointMarker 1.12.1, Copyright (C) 2026 asalehtx. Type a name and it finds it:", g.Chat[0]);
+        Check("...and ends with the command that has the rest", g.Last == "[WP] /wp about: who made this, the license (GNU AGPL v3, no warranty) and where the source is.", g.Last);
+        g.Chat.Clear();
+        int clearsBefore = d.Clears, framesBefore = d.Frames.Count;
+        e.Command("about");
+        Check("/wp about: three lines, and nothing else happens", g.Chat.Count == 3 && e.Target == null && d.Clears == clearsBefore && d.Frames.Count == framesBefore, g.Chat.Count.ToString());
+        Check("...the plugin, its version and the copyright line", g.Chat.Count == 3 && g.Chat[0] == "[WP] WaypointMarker 1.12.1. Copyright (C) 2026 asalehtx.", g.Chat.Count > 0 ? g.Chat[0] : "");
+        Check("...the license by its name, that you may pass it on under it, and that there is no warranty", g.Chat.Count == 3 && g.Chat[1]
+            == "[WP] Free software under the GNU Affero General Public License, version 3: you may use it, change it and share it under that license. There is no warranty.",
+            g.Chat.Count > 1 ? g.Chat[1] : "");
+        Check("...where the license is, what a changed version owes, and where the source is", g.Chat.Count == 3 && g.Chat[2]
+            == "[WP] The license is LICENSE.txt in the zip. A changed version keeps these lines and says that it is changed (NOTICE.txt). Source: https://github.com/asalehtx/WaypointMarker",
+            g.Chat.Count > 2 ? g.Chat[2] : "");
+        g.Chat.Clear();
+        e.Command("ABOUT");
+        Check("in any case of letters", g.Chat.Count == 3 && g.Chat[0].EndsWith("Copyright (C) 2026 asalehtx."), g.Last);
+        g.Chat.Clear();
+        e.Command("about face");
+        Check("with words after it, it is a name to look up like any other", g.Chat.Count > 0 && !g.Said("Free software") && !g.Said("Copyright"), g.Last);
+        g.Chat.Clear();
+        e.Command("status");
+        Check("status: the copyright line comes second, with the license and the command that has the rest", g.Chat.Count > 3
+            && g.Chat[0].StartsWith("[WP] WaypointMarker 1.12.1. ") && g.Chat[1] == "[WP] Copyright (C) 2026 asalehtx. GNU AGPL v3, no warranty: /wp about."
+            && g.Count("Copyright") == 1, g.Chat.Count > 1 ? g.Chat[1] : "");
+        g.Chat.Clear();
 
         g.Chat.Clear();
         e.Command("0xBC9E0100 9.52 108.19 70.0 Emily Yarow");

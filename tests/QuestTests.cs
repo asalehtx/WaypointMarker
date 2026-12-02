@@ -1,5 +1,6 @@
 // WaypointMarker - Copyright (C) 2026 asalehtx
 // SPDX-License-Identifier: AGPL-3.0-only (see LICENSE)
+// Additional terms under section 7 of that license apply: see "Additional terms" in NOTICE.md.
 // QuestTests.cs - the quest table and the engine walking a quest: finding one, the steps, what ticks a step off
 // (chat, the pack, a portal), holding and dropping, coming back after a relog. On a small made-up table that
 // sits on the small world of RouteTests.cs, then on the real table.

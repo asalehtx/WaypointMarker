@@ -1,5 +1,6 @@
 // WaypointMarker - Copyright (C) 2026 asalehtx
 // SPDX-License-Identifier: AGPL-3.0-only (see LICENSE)
+// Additional terms under section 7 of that license apply: see "Additional terms" in NOTICE.md.
 // EngineQuests.cs - quests: finding one, walking its steps with the marker, and telling when a step is done.
 // The steps come from Quests.cs (a table worked out from the server's data). The marker and the fast routes
 // are the same ones every waypoint gets: a quest step is a waypoint that moves on by itself.

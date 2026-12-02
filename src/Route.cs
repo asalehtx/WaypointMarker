@@ -1,5 +1,6 @@
 // WaypointMarker - Copyright (C) 2026 asalehtx
 // SPDX-License-Identifier: AGPL-3.0-only (see LICENSE)
+// Additional terms under section 7 of that license apply: see "Additional terms" in NOTICE.md.
 // Route.cs - getting to a far place fast: which portals and recalls to take, and what this server taught us
 // about its portals. Pure logic, no Decal types, so it runs in the offline tests.
 using System;

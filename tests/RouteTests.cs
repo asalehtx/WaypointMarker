@@ -1,5 +1,6 @@
 // WaypointMarker - Copyright (C) 2026 asalehtx
 // SPDX-License-Identifier: AGPL-3.0-only (see LICENSE)
+// Additional terms under section 7 of that license apply: see "Additional terms" in NOTICE.md.
 // RouteTests.cs - the fast routes. The planner on a small made-up world (where every number can be worked out by
 // hand) and against a slow, obviously right way of finding the best route; then the engine following a route,
 // learning recalls and portals from what happens in the game; then the real table.

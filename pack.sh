@@ -1,6 +1,7 @@
 #!/bin/bash
 # WaypointMarker - Copyright (C) 2026 asalehtx
 # SPDX-License-Identifier: AGPL-3.0-only (see LICENSE)
+# Additional terms under section 7 of that license apply: see "Additional terms" in NOTICE.md.
 # Makes the release zip, out/WaypointMarker-<version>.zip: the DLL as build.sh builds it, and the
 # documents as text files with Windows line ends, so Notepad shows them right on any Windows.
 # The source is not in the zip: it is this repository at the release's tag.

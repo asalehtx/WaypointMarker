@@ -1,5 +1,6 @@
 // WaypointMarker - Copyright (C) 2026 asalehtx
 // SPDX-License-Identifier: AGPL-3.0-only (see LICENSE)
+// Additional terms under section 7 of that license apply: see "Additional terms" in NOTICE.md.
 // DecalDrawer.cs - draws the marker with Decal's D3DService (the same service VTank and UtilityBelt
 // use for their 3D nav lines and nametags). This is the only file that touches D3D objects.
 //

@@ -1,5 +1,6 @@
 // WaypointMarker - Copyright (C) 2026 asalehtx
 // SPDX-License-Identifier: AGPL-3.0-only (see LICENSE)
+// Additional terms under section 7 of that license apply: see "Additional terms" in NOTICE.md.
 // DecalSim.cs - runs the real PluginCore.cs, DecalDrawer.cs and Engine against the fake Decal in FakeDecal.cs.
 // It plays a session: start the plugin, log in, type /wp commands, walk around, break the 3D device, log off.
 // Run through tests/run_all.sh (it points HOME at a temp folder: the plugin writes its files under Documents).
@@ -233,6 +234,17 @@ public static class DecalSim
         core.CharacterFilter.Login();
         Check("window shows the state at login", Window.Label("lblTarget").Text == "No waypoint" && Window.Label("lblSize").Text == "Size: 100%"
             && Window.Label("lblQuest").Text == "No quest" && Window.Box("chkRoutes").Checked && Window.Box("chkDiamond").Checked, Window.Label("lblTarget").Text);
+
+        // 1.12.1: whose it is. In chat and in the window; none of it goes to the server
+        Check("status has the copyright line", Said("[WP] Copyright (C) 2026 asalehtx. GNU AGPL v3, no warranty: /wp about."), AllChat);
+        int aboutFrom = Chat.Count;
+        Check("/wp about is ours", core.Type("/wp about"));
+        Check("...three lines: the copyright line, the license with no warranty, where the license and the source are", Chat.Count == aboutFrom + 3
+            && Chat[aboutFrom] == "[WP] WaypointMarker " + Engine.Version + ". Copyright (C) 2026 asalehtx."
+            && Chat[aboutFrom + 1].IndexOf("GNU Affero General Public License, version 3", StringComparison.Ordinal) > 0 && Chat[aboutFrom + 1].EndsWith("There is no warranty.")
+            && Chat[aboutFrom + 2].EndsWith("Source: https://github.com/asalehtx/WaypointMarker"), AllChat);
+        Check("...the window's Options tab says it too", Window.Label("lblAbout").Text == "Copyright (C) 2026 asalehtx. GNU AGPL v3, no warranty: /wp about", Window.Label("lblAbout").Text);
+        Check("...and nothing of it is sent anywhere", core.Actions.Parsed.Count == 0);
         Frames(300);
         Check("logged in, no waypoint: nothing drawn", D3D.Made.Count == 0);
     }
@@ -1832,7 +1844,7 @@ public static class DecalSim
         core.CharacterFilter.Login();
         Frames(300);
         FakeView w = Window;
-        Check("the window is there, with every control the layout names", w != null && !w.IsDisposed && w.Controls == 44, w == null ? "none" : w.Controls.ToString());
+        Check("the window is there, with every control the layout names", w != null && !w.IsDisposed && w.Controls == 45, w == null ? "none" : w.Controls.ToString());
         if (w == null) return;
         Check("its tabs", string.Join(", ", w.Book("nbMain").Labels.ToArray()) == "Main, Quests, Tracker, Options" && w.Book("nbMain").ActiveTab == 0);
         Check("nothing marked: the Main tab says so", w.Label("lblTarget").Text == "No waypoint" && w.Label("lblDistance").Text == "");

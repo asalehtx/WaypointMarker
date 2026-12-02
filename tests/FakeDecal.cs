@@ -1,5 +1,6 @@
 // WaypointMarker - Copyright (C) 2026 asalehtx
 // SPDX-License-Identifier: AGPL-3.0-only (see LICENSE)
+// Additional terms under section 7 of that license apply: see "Additional terms" in NOTICE.md.
 // FakeDecal.cs - a stand-in for the parts of Decal.Adapter that PluginCore.cs and DecalDrawer.cs use,
 // with the same names and signatures, so those two files compile and run here unchanged.
 // (The window's controls have their own stand-in, FakeViews.cs, behind the real MainView.cs.)

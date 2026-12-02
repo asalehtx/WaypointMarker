@@ -1,6 +1,7 @@
 #!/bin/bash
 # WaypointMarker - Copyright (C) 2026 asalehtx
 # SPDX-License-Identifier: AGPL-3.0-only (see LICENSE)
+# Additional terms under section 7 of that license apply: see "Additional terms" in NOTICE.md.
 # Builds WaypointMarker.dll and runs every offline check.
 #
 #   tests/run_all.sh [runs]        runs = how many times in a row each test program must pass (default 10)
@@ -44,7 +45,10 @@
 #                                  makes resolved in the real DLLs (Decal.Adapter 2.9.7.5 and 2.9.8.3), the short
 #                                  list of Decal's actions it may use (writing to chat, and /myquests typed for you),
 #                                  embedded files, the window layout, the icons, the place table; and one version
-#                                  everywhere: the DLL's, src/Engine.cs's, and the newest entry of CHANGELOG.md
+#                                  everywhere: the DLL's, src/Engine.cs's, and the newest entry of CHANGELOG.md;
+#                                  since 1.12.1 whose it is, everywhere: the DLL's file properties, every license
+#                                  header, and the added terms in NOTICE.md (/wp about and the lines in help,
+#                                  status and the window are held by the engine tests and the simulation)
 #
 # 5. the place table            (only when the ACE world database is on this machine) rebuilt from the database
 #                                  with tools/build_places.py and compared byte for byte with the embedded one

@@ -1,5 +1,6 @@
 // WaypointMarker - Copyright (C) 2026 asalehtx
 // SPDX-License-Identifier: AGPL-3.0-only (see LICENSE)
+// Additional terms under section 7 of that license apply: see "Additional terms" in NOTICE.md.
 // TrackerTests.cs - the quest tracker (1.6): reading /myquests lines, the three tabs, search, timers, kill
 // counts, the Refresh rule (nothing is sent unless you switched that on), and the character's file.
 //

@@ -1,6 +1,17 @@
 # Changelog
 
-Version 1.8 is the first public release (December 1, 2026), and 1.12 is the second (December 2, 2026). The versions between them (1.9 to 1.11) and the ones before 1.8 were private test builds. They are listed so the history of the code makes sense.
+Version 1.8 is the first public release (December 1, 2026). 1.12 and 1.12.1 are the second and the third (both December 2, 2026). The versions between 1.8 and 1.12 (1.9 to 1.11) and the ones before 1.8 were private test builds. They are listed so the history of the code makes sense.
+
+## 1.12.1
+
+Third public release. The plugin now says whose it is, and two terms about that are added to the license.
+
+- **`/wp about`** says who made WaypointMarker, under what license, that there is no warranty, and where the license and the source are. `/wp help` starts with the copyright line and ends with that command, `/wp status` has the line second, and the window's Options tab has it as its last line.
+- **The DLL's file properties** (in Windows: right-click, Properties, Details) carry the copyright line, the license and the address of this repository.
+- **Two terms added under section 7 of the license**, for WaypointMarker's own material, from this version on: the author credit stays where it is (in the source headers, in the DLL's file properties and in what the plugin shows), and a changed version is marked as changed and is not passed off as the original. The exact wording is in NOTICE.md under "Additional terms", and every source file's header points there. The versions up to 1.12 were published without these terms and stay that way.
+- Nothing else is different: the marker, the routes, the quests and both tables are as in 1.12.
+
+Release file `WaypointMarker.dll`: 1,227,264 bytes, SHA-256 `a0706e15ebdab8344f702d741bf28b9fbd93af543b1247da5161c39d02f25779`.
 
 ## 1.12
 

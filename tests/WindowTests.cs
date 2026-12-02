@@ -1,5 +1,6 @@
 // WaypointMarker - Copyright (C) 2026 asalehtx
 // SPDX-License-Identifier: AGPL-3.0-only (see LICENSE)
+// Additional terms under section 7 of that license apply: see "Additional terms" in NOTICE.md.
 // WindowTests.cs - the window's sizes, and text fitted to them (1.5.1).
 //
 // Two screenshots of 1.5 were the first sight of the window in Virindi
@@ -245,6 +246,12 @@ public static partial class Tests
         }
         Check("every control is inside the window", bad.Length == 0, bad);
         Check("every label, button and checkbox holds its own words", tight.Length == 0, tight);
+
+        // 1.12.1: whose it is, as the last line of the Options page, in the engine's own words
+        Ctl about = Named(all, "lblAbout"), hint2 = Named(all, "lblHint2");
+        Check("the Options page ends with the copyright line, the license and the command that has the rest", about.Kind == "StaticText" && about.Page == "Options"
+            && about.Text == Engine.Copyright + ". GNU AGPL v3, no warranty: /wp about" && about.Left == 8 && about.Width == WindowLayout.Inner
+            && hint2.Page == "Options" && about.Top >= hint2.Top + hint2.Height && about.Top + about.Height <= h - 46, about.Text + " at " + about.Top);
         Check("the Quests page has Clear and Resume, and no Stop", Named(all, "btnQuestClear").Text == "Clear" && Named(all, "btnQuestResume").Text == "Resume"
             && Named(all, "btnQuestStop").Name == "" && Named(all, "btnClear").Text == "Clear");
 

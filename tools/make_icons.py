@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # WaypointMarker - Copyright (C) 2026 asalehtx
 # SPDX-License-Identifier: AGPL-3.0-only (see LICENSE)
+# Additional terms under section 7 of that license apply: see "Additional terms" in NOTICE.md.
 """Draws WaypointMarker's pictures: a gold "!", a gold "?" and a gold diamond, each with a dark outline,
 128x128 PNG with transparency. Since 1.12 also all three in green and in gray, for quests below your level.
 

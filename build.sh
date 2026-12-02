@@ -1,6 +1,7 @@
 #!/bin/bash
 # WaypointMarker - Copyright (C) 2026 asalehtx
 # SPDX-License-Identifier: AGPL-3.0-only (see LICENSE)
+# Additional terms under section 7 of that license apply: see "Additional terms" in NOTICE.md.
 # Builds WaypointMarker.dll: .NET 2.0 runtime, AnyCPU, against Decal.Adapter 2.9.7.5
 # and VirindiViewService 1.0.0.47, so it loads on Decal 2.9.7.x and 2.9.8.x.
 #
@@ -11,7 +12,7 @@
 #   D3DPIA   Decal.Interop.D3DService.dll (compile-time only: D3DObj's base class mentions a type from it)
 #   VVS      VirindiViewService.dll
 # On Windows with Visual Studio you don't need this script: make a class library project (.NET 3.5),
-# add the files in src/, embed the six files in res/ as resources named WaypointMarker.<file>,
+# add the files in src/, embed the files in res/ as resources named WaypointMarker.<file>,
 # define VVS_REFERENCED, and reference the same DLLs from your Decal and Virindi folders.
 set -e
 cd "$(dirname "$0")"
