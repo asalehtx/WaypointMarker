@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only (see LICENSE)
 // PluginCore.cs - the Decal plugin: wires game events to the Engine and gives it the game's data.
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Reflection;
@@ -91,7 +92,7 @@ namespace WaypointMarker
         void ExtractIcons(string iconDir)
         {
             Directory.CreateDirectory(iconDir);
-            foreach (string name in new string[] { "bang.png", "question.png", "diamond.png" })
+            foreach (string name in new string[] { "bang.png", "question.png", "diamond.png", "bang_green.png", "bang_gray.png", "question_green.png", "question_gray.png", "diamond_green.png", "diamond_gray.png" })
             {
                 using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("WaypointMarker." + name))
                 {
@@ -522,6 +523,106 @@ namespace WaypointMarker
             }
             catch { return 0; }
             return n;
+        }
+
+        /// <summary>
+        /// The monsters Decal lists around you that go by one of these names, with where each stands. For a step
+        /// that has you kill something: the marker can stand on one that is in sight. Reads Decal's list of what
+        /// the game client already shows; nothing is selected, asked of the server or sent.
+        /// </summary>
+        public bool TryGetCreatures(string[] names, List<Creature> into)
+        {
+            try
+            {
+                WorldObjectCollection all = Core.WorldFilter.GetByObjectClass(ObjectClass.Monster);
+                try
+                {
+                    foreach (WorldObject wo in all)
+                    {
+                        string name = wo.Name ?? "";
+                        if (!Engine.Wanted(name, names)) continue;
+                        AcPos p;
+                        if (!Where(wo, out p)) continue;
+                        Creature c = new Creature();
+                        c.Id = wo.Id;
+                        c.Name = name;
+                        c.Pos = p;
+                        into.Add(c);
+                    }
+                }
+                finally
+                {
+                    IDisposable d = all as IDisposable;
+                    if (d != null) d.Dispose();
+                }
+            }
+            catch { return false; }
+            return true;
+        }
+
+        /// <summary>
+        /// The NPCs and vendors Decal lists around you, with where each stands (1.12): for the icon over one that
+        /// has a quest for you or waits for something you have. Reads Decal's list of what the game client
+        /// already shows; nothing is selected, asked of the server or sent.
+        /// </summary>
+        public bool TryGetNpcs(List<Creature> into)
+        {
+            try
+            {
+                foreach (ObjectClass kind in new ObjectClass[] { ObjectClass.Npc, ObjectClass.Vendor })
+                {
+                    WorldObjectCollection all = Core.WorldFilter.GetByObjectClass(kind);
+                    try
+                    {
+                        foreach (WorldObject wo in all)
+                        {
+                            string name = wo.Name ?? "";
+                            AcPos p;
+                            if (name.Length == 0 || !Where(wo, out p)) continue;
+                            Creature c = new Creature();
+                            c.Id = wo.Id;
+                            c.Name = name;
+                            c.Pos = p;
+                            into.Add(c);
+                        }
+                    }
+                    finally
+                    {
+                        IDisposable d = all as IDisposable;
+                        if (d != null) d.Dispose();
+                    }
+                }
+            }
+            catch { return false; }
+            return true;
+        }
+
+        /// <summary>What Decal says is in your packs, one entry for each thing or stack (1.12). Only reads.</summary>
+        public bool TryGetPack(List<PackItem> into)
+        {
+            try
+            {
+                WorldObjectCollection all = Core.WorldFilter.GetInventory();
+                try
+                {
+                    foreach (WorldObject wo in all)
+                    {
+                        PackItem item = new PackItem();
+                        item.ClassId = wo.Type;
+                        item.Name = wo.Name ?? "";
+                        int stack = wo.Values(LongValueKey.StackCount, 1);
+                        item.Count = stack > 0 ? stack : 1;
+                        into.Add(item);
+                    }
+                }
+                finally
+                {
+                    IDisposable d = all as IDisposable;
+                    if (d != null) d.Dispose();
+                }
+            }
+            catch { return false; }
+            return true;
         }
 
         public bool TryGetPortalNear(AcPos spot, double within, out AcPos pos, out string name)

@@ -54,6 +54,109 @@ namespace WaypointMarker
         public QuestStep[] Steps = new QuestStep[0];
         internal string NameKey = "";   // the name, lower case, punctuation stripped
         internal string Hay = "";       // everything it can be found by, the same way
+        int level = -1;                 // worked out the first time it is asked for
+
+        /// <summary>
+        /// The level the quest is for (1.12): the higher of the level its NPC asks for and the level its
+        /// experience is sized for (LevelMath.OfReward). 0 = the table has nothing to go by.
+        /// </summary>
+        public int Level
+        {
+            get
+            {
+                if (level < 0) level = Math.Max(MinLevel, LevelMath.OfReward(Reward));
+                return level;
+            }
+        }
+    }
+
+    /// <summary>
+    /// What a level takes, and the level a reward is sized for (1.12). The experience a character has in all at
+    /// a level follows (level + 5)^5 / 9 - 864: 0 at level 1, 4,452,737,184 at 127, 191,226,310,247 at 275,
+    /// which is what the game's own table has there, to within a point.
+    /// </summary>
+    public static class LevelMath
+    {
+        public const int Top = 275;
+        /// <summary>A reward of plain experience counts as sized for the highest level at which it is still this share of a level.</summary>
+        public const double PlainShare = 0.25;
+
+        public static double TotalXp(int level)
+        {
+            double b = level + 5;
+            return b * b * b * b * b / 9.0 - 864.0;
+        }
+
+        /// <summary>The experience it takes to get from this level to the next (at the top level: what the last one took).</summary>
+        public static double Cost(int level)
+        {
+            if (level < 1) level = 1;
+            if (level > Top - 1) level = Top - 1;
+            return TotalXp(level + 1) - TotalXp(level);
+        }
+
+        /// <summary>The highest level at which this much experience is still that share of a level: 1 to 275.</summary>
+        public static int LevelFor(double xp, double share)
+        {
+            int level = 1;
+            for (int l = 2; l <= Top; l++)
+            {
+                // (the server rounds a share of a level to whole points before it holds it against a cap)
+                if (Math.Round(Cost(l) * share) > xp) break;
+                level = l;
+            }
+            return level;
+        }
+
+        /// <summary>
+        /// The level a reward is sized for, read from the words the table has for it. "25% of a level in xp (at
+        /// most 903,479)": the highest level at which that cap is still 25% of a level. With no cap it pays its
+        /// share at any level: the top level. "22,500,000 xp": the highest level at which that is still a
+        /// quarter of a level. The highest of these where a reward has several; 0 where it has no experience.
+        /// </summary>
+        public static int OfReward(string reward)
+        {
+            int best = 0;
+            if (string.IsNullOrEmpty(reward)) return 0;
+            foreach (string raw in reward.Split(';'))
+            {
+                string term = raw.Trim();
+                int level = 0;
+                int share = term.IndexOf("% of a level in xp", StringComparison.Ordinal);
+                if (share > 0)
+                {
+                    double percent;
+                    if (!double.TryParse(term.Substring(0, share), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out percent) || percent <= 0) continue;
+                    int cap = term.IndexOf("(at most ", share, StringComparison.Ordinal);
+                    double most;
+                    if (cap < 0) level = Top;
+                    else if (Number(term.Substring(cap + 9).TrimEnd(')'), out most)) level = LevelFor(most, percent / 100.0);
+                }
+                else if (term.EndsWith(" xp", StringComparison.Ordinal))
+                {
+                    string n = term.Substring(0, term.Length - 3);
+                    if (n.StartsWith("up to ", StringComparison.Ordinal)) n = n.Substring(6);
+                    double xp;
+                    if (Number(n, out xp)) level = LevelFor(xp, PlainShare);
+                }
+                if (level > best) best = level;
+            }
+            return best;
+        }
+
+        /// <summary>"22,500,000" as a number. Digits and commas only.</summary>
+        static bool Number(string s, out double value)
+        {
+            value = 0;
+            if (s.Length == 0) return false;
+            foreach (char c in s)
+            {
+                if (c == ',') continue;
+                if (c < '0' || c > '9') return false;
+                value = value * 10 + (c - '0');
+            }
+            return true;
+        }
     }
 
     /// <summary>One quest a quest flag belongs to.</summary>

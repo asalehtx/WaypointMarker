@@ -29,6 +29,9 @@ namespace WaypointMarker
         public string Quest;                // the quest being followed: name | step | 1 when the marker follows it
 
         public bool Routes;                 // show the fast way to a far target: portals and recalls, step by step
+        public bool Snap;                   // a step that has you kill something: the marker goes on the nearest one in sight
+        public bool Npcs;                   // 1.12: an icon over each NPC around you that has a quest for you or waits for you
+        public int Reach;                   // m; every other one of them this close to you gets a diamond of its own (0 = none does)
         // The quest tracker's Refresh sends /myquests to the server for you, once per click. On unless you turn it
         // off: it is the one thing this plugin can send, and with it off the plugin sends nothing at all.
         // (1.6 came with it off and wrote "TrackerSend=false" into every settings file without being asked. That
@@ -61,11 +64,19 @@ namespace WaypointMarker
             LastTarget = "";
             Quest = "";
             Routes = true;
+            Snap = true;
+            Npcs = true;
+            Reach = DefaultReach;
             TrackSend = true;
             Recalls.Clear();
         }
 
         public const int MinSize = 50, MaxSize = 300, MinRange = 20, MaxRangeLimit = 200;
+        /// <summary>
+        /// How far an attack reaches at the most. On a stock server a spell goes 75 m at the outside and an arrow
+        /// 85 yards (78 m); a monster that far off is one you could be shooting at.
+        /// </summary>
+        public const int DefaultReach = 75, MaxReach = 300;
 
         public static readonly string[] Icons = { "bang", "question", "contract" };
 
@@ -81,6 +92,8 @@ namespace WaypointMarker
             if (SizePercent > MaxSize) SizePercent = MaxSize;
             if (MaxRange < MinRange) MaxRange = MinRange;
             if (MaxRange > MaxRangeLimit) MaxRange = MaxRangeLimit;
+            if (Reach < 0) Reach = 0;
+            if (Reach > MaxReach) Reach = MaxReach;
             if (Icon == "contract16") Icon = "contract";        // 1.0 had the game icon under two ids; they draw the same
             if (!IsIcon(Icon)) Icon = "bang";
             if (LastTarget == null) LastTarget = "";
@@ -105,6 +118,9 @@ namespace WaypointMarker
             l.Add("ClickCoords=" + B(ClickCoords));
             l.Add("LastTarget=" + LastTarget.Replace('\n', ' ').Replace('\r', ' '));
             l.Add("Routes=" + B(Routes));
+            l.Add("Snap=" + B(Snap));
+            l.Add("Npcs=" + B(Npcs));
+            l.Add("Reach=" + Reach.ToString(CultureInfo.InvariantCulture));
             l.Add("Quest=" + Quest.Replace('\n', ' ').Replace('\r', ' '));
             l.Add("TrackerRefreshSends=" + B(TrackSend));
             List<string> keys = new List<string>(Recalls.Keys);
@@ -143,6 +159,9 @@ namespace WaypointMarker
                     case "ClickCoords": ClickCoords = P(v, ClickCoords); break;
                     case "LastTarget": LastTarget = v; break;
                     case "Routes": Routes = P(v, Routes); break;
+                    case "Snap": Snap = P(v, Snap); break;
+                    case "Npcs": Npcs = P(v, Npcs); break;
+                    case "Reach": Reach = I(v, Reach); break;
                     case "Quest": Quest = v; break;
                     case "TrackerRefreshSends": TrackSend = P(v, TrackSend); break;
                     default:

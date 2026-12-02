@@ -84,6 +84,47 @@ public static class DecalSim
     }
 
     static D3DObj Pic(string key) { return One("pic:" + key); }
+
+    /// <summary>The live objects of a kind that are told to show.</summary>
+    static List<D3DObj> Shown(string kind)
+    {
+        List<D3DObj> l = new List<D3DObj>();
+        foreach (D3DObj o in D3D.Live) if (KindOf(o) == kind && o.VisibleValue) l.Add(o);
+        return l;
+    }
+
+    /// <summary>The one of these objects that stands over a spot's head: above where the marker hovers there; null when none does.</summary>
+    static D3DObj OverHead(List<D3DObj> l, AcPos p)
+    {
+        foreach (D3DObj o in l)
+            if (Math.Abs(o.Lat - p.NS) < 1e-4 && Math.Abs(o.Lng - p.EW) < 1e-4 && o.Alt > p.Z + Engine.Hover && o.Alt < p.Z + Engine.Hover + 3) return o;
+        return null;
+    }
+
+    /// <summary>What is on screen: the kinds of the live objects that are told to show, in order.</summary>
+    static string ShownKinds()
+    {
+        List<string> k = new List<string>();
+        foreach (D3DObj o in D3D.Live) if (o.VisibleValue) k.Add(KindOf(o));
+        k.Sort(StringComparer.Ordinal);
+        return string.Join(",", k.ToArray());
+    }
+
+    /// <summary>How many live objects of a kind there are, shown or not.</summary>
+    static int Count(string kind)
+    {
+        int n = 0;
+        foreach (D3DObj o in D3D.Live) if (KindOf(o) == kind) n++;
+        return n;
+    }
+
+    /// <summary>The one of these objects that hovers over a spot, the marker's height above it; null when none does.</summary>
+    static D3DObj Over(List<D3DObj> l, AcPos p)
+    {
+        foreach (D3DObj o in l)
+            if (Math.Abs(o.Lat - p.NS) < 1e-4 && Math.Abs(o.Lng - p.EW) < 1e-4 && Math.Abs(o.Alt - (p.Z + Engine.Hover)) < 1e-3) return o;
+        return null;
+    }
     static D3DObj Game() { return One("game"); }
     static D3DObj Cube() { return One("cube"); }
     static D3DObj Arrow() { return One("arrow"); }
@@ -783,7 +824,7 @@ public static class DecalSim
         Check("status says why, for the diamond", Said("[WP] Diamond: a cube, because the picture didn't load (can't load "), AllChat);
         Check("status says why, for the icon", Said("[WP] Icon: the game's contract icon, because the picture didn't load (can't load "), AllChat);
         Check("status lists the 3D objects", Said("3D objects: diamond yes, icon yes, name yes, distance yes, name edge yes, distance edge yes, arrow yes."), AllChat);
-        Check("status shows the picture files", Said("bang.png found, question.png found, diamond.png found."), AllChat);
+        Check("status shows the picture files", Said("bang.png found, question.png found, diamond.png found, bang_green.png found, bang_gray.png found, question_green.png found, question_gray.png found, diamond_green.png found, diamond_gray.png found."), AllChat);
         // a fresh start tries the pictures again
         D3D.FailIconFile = false;
         core.Type("/wp clear");
@@ -1171,6 +1212,7 @@ public static class DecalSim
         o.FakeLandblock = unchecked((int)at.Cell);
         o.FakePos = new Vector3Object(at.X, at.Y, at.Z);
         int id = nextObjectId++;
+        o.FakeId = id;
         core.WorldFilter.Objects[id] = o;
         return id;
     }
@@ -1244,6 +1286,7 @@ public static class DecalSim
 
         // ---- through Holtburg's portal: Decal's list of portals is looked at once, and let go of
         StandAt(toHub.From.Offset(0.5, 0, 0));
+        core.Type("/wp npcs off");              // (1.12 looks at the NPCs around once a second: not what is counted here)
         Frames(200);
         int made = core.WorldFilter.CollectionsMade;
         PortalTo(toHub.To);
@@ -1475,6 +1518,296 @@ public static class DecalSim
         Check("clear again drops the quest", Said("[WP] Dropped the quest Rynthid Crystal kill task (Lohrn).") && !Said("Nothing was marked"), AllChat);
         text = File.Exists(ini) ? File.ReadAllText(ini) : "";
         Check("and it is out of the settings file", text.Contains("Quest=\n") || text.Contains("Quest=\r\n") || text.EndsWith("Quest="), text);
+
+        // ---- 1.10: a quest written down by hand, from Lanaith to Dark Isle, through the real plugin: what Decal hands
+        // over (chat with two lines in one, the pack, portal space) is all it goes by, and nothing is sent anywhere
+        {
+            Quest isle = quests.ByName("Dark Isle Flagging");
+            Check("1.10, the table in the DLL has Dark Isle Flagging, six steps", isle != null && isle.Steps.Length == 6);
+            if (isle != null && isle.Steps.Length == 6)
+            {
+                int sent = core.Actions.Parsed.Count;
+                Chat.Clear();
+                core.Type("/wp quest dark isle flagging");
+                Frames(1500);
+                Check("...it starts by its name; this character is told it is too low for it", Said("[WP] Quest: Dark Isle Flagging. Level 150+ (you're 60). Reward: use of the Dark Isle portal at 75.8N 70.2E. Once per character.")
+                    && Said("[WP] Step 1 of 6: Talk to Lanaith. At 70.4N 50.5E, "), AllChat);
+                Check("...the window has the quest and its step", Window != null && Window.Label("lblQuest").Text == "Dark Isle Flagging"
+                    && Window.Label("lblQuestStep").Text == "1 of 6: Talk to Lanaith", Window == null ? "" : Window.Label("lblQuest").Text + " / " + Window.Label("lblQuestStep").Text);
+                Check("...her line stays the game's", !core.GameSays("Lanaith tells you, \"As was promised, my Master has opened the path to the Dark Isle.\"\n"));
+                Frames(300);
+                Check("...and moves the quest on to the nest's portal", Said("[WP] Step 2 of 6: Go through Deep Mukkir Nest (on Vissidal Island, which the Gateway to the Deep quest opens to you). At 81.0N 59.3E, "), AllChat);
+                StandAt(isle.Steps[1].Spots[0].Pos.Offset(1, 0, 0));
+                Frames(300);
+                PortalTo(new AcPos(0x005405C3, 59.9, -413.7, 0));
+                Check("...through it: the guardian and its key, inside", Said("[WP] Step 3 of 6: Loot Locked Gate Key from Fanatical Mukkir Ward Guardian. Inside Deep Mukkir Nest, "), AllChat);
+                Carry("Locked Gate Key", 33541, 0);
+                Frames(1500);
+                Check("...the key in the pack: the gate", Said("[WP] Got Locked Gate Key.") && Said("[WP] Step 4 of 6: Unlock Locked Gate with Locked Gate Key. Inside Deep Mukkir Nest, "), AllChat);
+                core.WorldFilter.Inventory.Clear();
+                core.GameSays("The Locked Gate has been unlocked.\nYour key is used up.\n");
+                Frames(300);
+                Check("...the server's line about the lock: the spire", Said("[WP] Step 5 of 6: Kill Dark Crystal Spire. Inside Deep Mukkir Nest, "), AllChat);
+                Check("...and the window has the step", Window != null && Window.Label("lblQuestStep").Text == "5 of 6: Kill Dark Crystal Spire", Window == null ? "" : Window.Label("lblQuestStep").Text);
+                StandAt(isle.Steps[5].Spots[0].Pos.Offset(0.5, 0, 0));
+                Frames(300);
+                PortalTo(new AcPos(0xC8E9000B, 38, 60, 0.3));
+                Check("...the Gateway used: the kill is ticked off with it, the quest is done, the marker gone",
+                    Said("[WP] Through the portal: steps 5 and 6 are done. That was the last step of Dark Isle Flagging.") && D3D.Live.Count == 0, AllChat);
+                Check("...and nothing went to the server for any of it", core.Actions.Parsed.Count == sent, (core.Actions.Parsed.Count - sent).ToString());
+            }
+        }
+
+        // ---- 1.12: the NPCs around you, through the real plugin and drawer: Decal's lists of NPCs and vendors and of
+        // what you carry are all it goes by, and nothing is sent anywhere
+        {
+            int sent = core.Actions.Parsed.Count;
+            core.Type("/wp quest clear");
+            core.Type("/wp clear");
+            core.WorldFilter.Inventory.Clear();
+            StandAt(her.Offset(0, -25, 0));
+            int who = AddObject("Mariabella Varanese", ObjectClass.Npc, her);
+            int other = AddObject("Mariabella Varanese", ObjectClass.Npc, her.Offset(40, 0, 0));        // somebody else of that name, 40 m from where she stands
+            int beast = AddObject("Mariabella Varanese", ObjectClass.Monster, her.Offset(3, 0, 0));    // a monster of that name
+            int nobody = AddObject("Townsperson", ObjectClass.Npc, her.Offset(-4, 0, 0));
+            int lists = core.WorldFilter.CollectionsMade;
+            Chat.Clear();
+            Frames(1500);
+            Check("1.12, nothing marked: the ! over the NPC who has a kill task for you (level 60: a match), and over nobody else", Kinds() == "pic:bang"
+                && OverHead(Shown("pic:bang"), her) != null, Kinds());
+            Check("...Decal's lists are handed back, chat says once what the icons are, nothing went to the server", core.WorldFilter.CollectionsMade > lists
+                && core.WorldFilter.CollectionsDisposed == core.WorldFilter.CollectionsMade && Chat.Count == 1
+                && Chat[0].StartsWith("[WP] NPCs around you: a ! over one with a quest you can take", StringComparison.Ordinal) && core.Actions.Parsed.Count == sent, AllChat);
+            D3DObj mark = Pic("bang");
+            double away = Math.Sqrt(25 * 25 + 0.7 * 0.7), size = (away + Engine.CameraBack) * Engine.NpcIconPerMeter;
+            Check("...the icon stands over her head, a little smaller than the marker's own", mark != null && Math.Abs(mark.ScaleValue - size) < 1e-3
+                && Math.Abs(mark.Alt - (her.Z + Engine.Hover + size / 2)) < 1e-2 && mark.FacesCamera, mark == null ? "" : mark.ScaleValue + " " + mark.Alt);
+            core.CharacterFilter.FakeLevel = 126;
+            Frames(1200);
+            Check("at level 126 her ! is green (the task is sized for level 107), a new picture in the same place", Kinds() == "pic:bang_green" && mark.Disposed
+                && OverHead(Shown("pic:bang_green"), her) != null, Kinds());
+            core.CharacterFilter.FakeLevel = 160;
+            Frames(1200);
+            Check("at level 160 it is gray", Kinds() == "pic:bang_gray", Kinds());
+            core.CharacterFilter.FakeLevel = 49;
+            Frames(1200);
+            Check("at level 49 there is none: she asks for level 50", D3D.Live.Count == 0, Kinds());
+            core.CharacterFilter.FakeLevel = 60;
+            Frames(1200);
+            Chat.Clear();
+            core.Type("/wp status");
+            Check("status counts them, says the quest list hasn't been read, and what Decal shows", Said("[WP] NPCs around you: 3, 1 with a quest for you (!), 0 waiting for you (?). Your quest list hasn't been read yet")
+                && Said("[WP] NPC icons: 1 showing."), AllChat);
+
+            // a marker of your own at the same time; and her own quest followed: one icon over her, the marker's
+            core.Type("/wp here");
+            StandAt(her.Offset(0, -35, 0));
+            Frames(1200);
+            Check("a waypoint of your own: the marker with its parts, and her ! besides", Kinds() == "arrow,edge,edge,pic:bang,pic:bang,pic:diamond,text,text"
+                && OverHead(Shown("pic:bang"), her) != null, Kinds());
+            core.CharacterFilter.FakeLevel = 126;
+            Frames(1200);
+            Chat.Clear();
+            core.Type("/wp status");
+            Check("...at level 126 hers is green beside the marker's own; what status says of the icon is about the marker's",
+                Kinds() == "arrow,edge,edge,pic:bang,pic:bang_green,pic:diamond,text,text" && Said("[WP] Icon: picture bang.png.") && Said("[WP] NPC icons: 1 showing."), Kinds() + " / " + AllChat);
+            core.CharacterFilter.FakeLevel = 60;
+            Frames(1200);
+            {
+                // an NPC's icon goes bad while the marker shows: that icon alone is made again
+                D3DObj hers = OverHead(Shown("pic:bang"), her), spot = Pic("diamond");
+                int before = D3D.Made.Count;
+                if (hers != null) hers.Stale = true;
+                core.Type("/wp size 110");
+                Frames(300);
+                Check("her icon's 3D object goes stale while the marker shows: it alone is made again, the marker's parts are the objects they were", hers != null && hers.Disposed
+                    && spot != null && !spot.Disposed && Pic("diamond") == spot && D3D.Made.Count == before + 1 && OverHead(Shown("pic:bang"), her) != null, (D3D.Made.Count - before) + " made");
+                core.Type("/wp size 100");
+                // a second NPC that is hers by name and place (two stand-ins of one NPC, as a server may have): an icon each, each in its own place
+                int twin = AddObject("Mariabella Varanese", ObjectClass.Npc, her.Offset(5, 0, 0));
+                Frames(1300);
+                Check("two NPCs with a quest for you: an icon over each of them, each over its own head", Shown("pic:bang").Count == 3
+                    && OverHead(Shown("pic:bang"), her) != null && OverHead(Shown("pic:bang"), her.Offset(5, 0, 0)) != null, Kinds());
+                core.WorldFilter.Objects.Remove(twin);
+                Frames(1300);
+                Check("(one of them gone: its icon with it)", Shown("pic:bang").Count == 2 && OverHead(Shown("pic:bang"), her.Offset(5, 0, 0)) == null, Kinds());
+            }
+            core.Type("/wp quest polar ursuin kill");
+            Frames(1500);
+            Check("her kill task followed: the marker stands on her with its own !, and she has no second icon", Kinds() == "arrow,edge,edge,pic:bang,pic:diamond,text,text"
+                && Window.Label("lblQuestStep").Text == "1 of 3: Talk to Mariabella Varanese to start", Kinds() + " / " + Window.Label("lblQuestStep").Text);
+            core.Type("/wp quest clear");
+            core.Type("/wp clear");
+            Frames(1200);
+            Check("the quest dropped, nothing marked: her own ! alone again", Kinds() == "pic:bang", Kinds());
+
+            // an icon's 3D object goes bad; a picture that won't load
+            mark = Pic("bang");
+            int objects = D3D.Made.Count;
+            if (mark != null) mark.Stale = true;
+            core.Type("/wp size 110");
+            Frames(300);
+            Check("the icon's 3D object goes stale: it is thrown away and made again", mark != null && mark.Disposed && Kinds() == "pic:bang" && D3D.Made.Count == objects + 1, Kinds());
+            core.Type("/wp size 100");
+            D3D.FailIconFile = true;
+            core.CharacterFilter.FakeLevel = 126;
+            Frames(1200);
+            Check("the green picture can't be loaded: the game's own quest icon stands in over her", Kinds() == "game", Kinds());
+            Chat.Clear();
+            core.Type("/wp status");
+            Check("...and status still counts her", Said("[WP] NPC icons: 1 showing."), AllChat);
+            D3D.FailIconFile = false;
+            core.CharacterFilter.FakeLevel = 60;
+            Frames(1200);
+            Check("(level 60 again, pictures again: the ! as it comes)", Kinds() == "pic:bang", Kinds());
+
+            // no icon can be made at all (no picture, and not the game's own icon either): three tries, then it is left alone
+            D3D.FailIconFile = true;
+            D3D.FailIconGame = true;
+            core.CharacterFilter.FakeLevel = 126;
+            int asked = D3D.IconFileCalls;
+            Frames(1500);
+            int tried = D3D.IconFileCalls - asked;
+            Frames(1500);
+            Chat.Clear();
+            core.Type("/wp status");
+            Check("her green ! can't be made in any way: tried three times, then left alone, and status says so", tried == 3 && D3D.IconFileCalls - asked == 3 && D3D.Live.Count == 0
+                && Said("[WP] NPC icons: 0 showing, 1 couldn't be made (no such icon)."), tried + " / " + AllChat);
+            int twin2 = AddObject("Mariabella Varanese", ObjectClass.Npc, her.Offset(5, 0, 0));
+            Frames(1500);
+            Check("(a second stand-in of hers walks up while nothing can be made: no icon for it either)", D3D.Live.Count == 0, Kinds());
+            D3D.FailIconFile = false;
+            D3D.FailIconGame = false;
+            Frames(1500);
+            Check("...also when it could be made again", D3D.Live.Count == 0, Kinds());
+            core.WorldFilter.Objects.Remove(twin2);
+            Frames(1300);
+            twin2 = AddObject("Mariabella Varanese", ObjectClass.Npc, her.Offset(5, 0, 0));
+            Frames(1300);
+            Check("the second one goes and comes back: its place among the icons starts afresh, and its green ! is there; the first one's stays given up",
+                Kinds() == "pic:bang_green" && OverHead(Shown("pic:bang_green"), her.Offset(5, 0, 0)) != null, Kinds());
+            core.WorldFilter.Objects.Remove(twin2);
+            core.WorldFilter.Objects.Remove(who);
+            Frames(1300);
+            who = AddObject("Mariabella Varanese", ObjectClass.Npc, her);
+            Frames(1300);
+            Check("she goes and comes back herself: the green ! over her", Kinds() == "pic:bang_green" && OverHead(Shown("pic:bang_green"), her) != null, Kinds());
+            core.CharacterFilter.FakeLevel = 60;
+            Frames(1200);
+
+            // the switch
+            Chat.Clear();
+            core.Type("/wp npcs off");
+            Frames(300);
+            lists = core.WorldFilter.CollectionsMade;
+            Frames(2500);
+            Check("/wp npcs off: no 3D object left, and Decal isn't asked for its NPCs any more", D3D.Live.Count == 0 && core.WorldFilter.CollectionsMade == lists
+                && Chat.Count == 1 && Chat[0] == "[WP] No icons over the NPCs around you.", AllChat);
+            core.Type("/wp npcs on");
+            Frames(300);
+            Check("/wp npcs on: there again", Kinds() == "pic:bang", Kinds());
+
+            // something in your pack that an NPC around you takes: a vendor, as Decal has some of them
+            QuestStep give = fang.Steps[1];
+            Check("(the hand-in in the DLL's table has a place)", give.Kind == 'G' && give.Spots.Length > 0 && give.Item == 9261);
+            if (give.Spots.Length > 0)
+            {
+                AcPos taker = give.Spots[0].Pos;
+                StandAt(taker.Offset(0, -15, 0));
+                int crafter = AddObject(give.Spots[0].Name, ObjectClass.Vendor, taker);
+                Frames(1500);
+                string ask = "pic:" + Engine.QuestionFor(fang, 60), askHigh = "pic:" + Engine.QuestionFor(fang, 275);
+                Check("at the NPC who takes Ursuin Fangs, with none in your pack: no ? over him", Shown(ask).Count == 0 && Kinds().IndexOf("pic:question", StringComparison.Ordinal) < 0, Kinds());
+                Carry("Ursuin Fang", 9261, give.Need);
+                lists = core.WorldFilter.CollectionsMade;
+                Frames(1300);
+                Check("with what he asks for in your pack: the ? over him, in the color of that quest's level against yours (" + ask + ")", Shown(ask).Count == 1
+                    && OverHead(Shown(ask), taker) != null && core.WorldFilter.CollectionsDisposed == core.WorldFilter.CollectionsMade && core.WorldFilter.CollectionsMade > lists, Kinds());
+                core.CharacterFilter.FakeLevel = 275;
+                Frames(1300);
+                Check("at level 275 it is the color that quest has for level 275 (" + askHigh + ": nothing on record about this one's level, so the ? as it comes)",
+                    Shown(askHigh).Count == 1 && (fang.Level > 0 || askHigh == "pic:question"), Kinds() + " / level " + fang.Level);
+                core.CharacterFilter.FakeLevel = 60;
+                core.WorldFilter.Inventory.Clear();
+                Frames(1300);
+                Check("handed in (the pack is empty again): no ?", Kinds().IndexOf("pic:question", StringComparison.Ordinal) < 0, Kinds());
+                Carry("Fang of an Ursuin", 9261, give.Need);        // a server's own name for it: the class id is what counts
+                Frames(1300);
+                Check("the same thing under another name: known by its class id", Shown(ask).Count == 1, Kinds());
+
+                // Decal's world filter throws: the plugin answers "can't say" to both reads; one miss changes nothing,
+                // after three the icons go and the asking stops
+                core.WorldFilter.Throw = true;
+                bool npcsRead = true, packRead = true;
+                string threw = "";
+                try { npcsRead = plugin.TryGetNpcs(new List<Creature>()); }
+                catch (Exception ex) { threw += "TryGetNpcs: " + ex.Message + " "; }
+                try { packRead = plugin.TryGetPack(new List<PackItem>()); }
+                catch (Exception ex) { threw += "TryGetPack: " + ex.Message; }
+                Check("Decal's world filter throws: the plugin answers \"can't say\" to both reads", !npcsRead && !packRead && threw.Length == 0, threw + " / " + npcsRead + " " + packRead);
+                Chat.Clear();
+                Frames(1300);
+                Check("...a look that got no answer: the ? stays where it was, and nothing is said", Shown(ask).Count == 1 && Chat.Count == 0, Kinds() + " / " + AllChat);
+                Frames(3000);
+                lists = core.WorldFilter.CollectionsMade;
+                core.WorldFilter.Throw = false;
+                Frames(2500);
+                Check("...after three of them: no icon, still nothing said, and Decal isn't asked again by itself", D3D.Live.Count == 0 && Chat.Count == 0
+                    && core.WorldFilter.CollectionsMade == lists, Kinds() + " / " + AllChat + " / " + (core.WorldFilter.CollectionsMade - lists));
+                core.Type("/wp status");
+                Check("...status says so", Said("[WP] NPCs around you: not looked for after an error (the game didn't say which NPCs it shows); /wp npcs on tries again."), AllChat);
+                Chat.Clear();
+                core.Type("/wp npcs on");
+                Frames(300);
+                Check("/wp npcs on asks again: the ? is back", Shown(ask).Count == 1 && OverHead(Shown(ask), taker) != null, Kinds() + " / " + AllChat);
+
+                // the NPCs as the plugin reads them for this: Decal's NPCs and vendors that have a name and a place,
+                // and of each its id, its name and where it stands
+                int nameless = AddObject("", ObjectClass.Npc, taker.Offset(2, 0, 0));
+                int unnamed = AddObject(null, ObjectClass.Vendor, taker.Offset(4, 0, 0));
+                int placeless = AddObject("Townsperson", ObjectClass.Npc, taker.Offset(6, 0, 0));
+                core.WorldFilter.Objects[placeless].FakeLandblock = 0;      // one Decal has no place for
+                List<Creature> around = new List<Creature>();
+                bool looked = plugin.TryGetNpcs(around);
+                Creature seenTaker = default(Creature), seenHer = default(Creature);
+                foreach (Creature c in around)
+                {
+                    if (c.Id == crafter) seenTaker = c;
+                    if (c.Id == who) seenHer = c;
+                }
+                Check("the NPCs in one read: the four with a name and a place (not the two without a name, the one without a place, or the monster)", looked && around.Count == 4
+                    && !around.Exists(delegate(Creature c) { return c.Id == nameless || c.Id == unnamed || c.Id == placeless || c.Id == beast; })
+                    && around.Exists(delegate(Creature c) { return c.Id == other; }) && around.Exists(delegate(Creature c) { return c.Id == nobody && c.Name == "Townsperson"; }),
+                    around.Count.ToString());
+                Check("...each with its id, its name and where it stands", seenTaker.Id == crafter && seenTaker.Name == give.Spots[0].Name && seenTaker.Pos.Cell == taker.Cell
+                    && Math.Abs(seenTaker.Pos.X - taker.X) < 1e-6 && Math.Abs(seenTaker.Pos.Y - taker.Y) < 1e-6 && Math.Abs(seenTaker.Pos.Z - taker.Z) < 1e-6
+                    && seenHer.Id == who && seenHer.Name == "Mariabella Varanese" && seenHer.Pos.Cell == her.Cell && Math.Abs(seenHer.Pos.X - her.X) < 1e-6
+                    && Math.Abs(seenHer.Pos.Y - her.Y) < 1e-6 && core.WorldFilter.CollectionsDisposed == core.WorldFilter.CollectionsMade,
+                    seenTaker.Name + " " + seenTaker.Pos.Cell.ToString("X8") + " / " + seenHer.Name + " " + seenHer.Pos.Cell.ToString("X8"));
+                foreach (int id in new int[] { nameless, unnamed, placeless }) core.WorldFilter.Objects.Remove(id);
+
+                core.WorldFilter.Inventory.Clear();
+                // the pack as the plugin reads it for this: every thing or stack once, with its class id, its name and how many
+                Carry("Ursuin Fang", 9261, 0);
+                Carry("Pyreal", 273, 2500);
+                Carry("Rock", 0, 3);
+                Carry(null, 7, 1);                                          // a thing Decal has no name for
+                Carry("Husk", 8, 0).FakeStackKnown = true;                  // a stack Decal says is of none
+                List<PackItem> pack = new List<PackItem>();
+                bool read = plugin.TryGetPack(pack);
+                Check("the pack in one read: five entries; a stack of none is one thing, and a thing with no name has an empty one", read && pack.Count == 5
+                    && pack[0].ClassId == 9261 && pack[0].Name == "Ursuin Fang" && pack[0].Count == 1
+                    && pack[1].ClassId == 273 && pack[1].Count == 2500 && pack[2].ClassId == 0 && pack[2].Name == "Rock" && pack[2].Count == 3
+                    && pack[3].ClassId == 7 && pack[3].Name == "" && pack[3].Count == 1 && pack[4].ClassId == 8 && pack[4].Name == "Husk" && pack[4].Count == 1
+                    && core.WorldFilter.CollectionsDisposed == core.WorldFilter.CollectionsMade, pack.Count.ToString());
+                core.WorldFilter.Inventory.Clear();
+                Frames(1300);
+                core.WorldFilter.Objects.Remove(crafter);
+            }
+            foreach (int id in new int[] { who, other, beast, nobody }) core.WorldFilter.Objects.Remove(id);
+            Frames(1300);
+            Check("nobody around any more: nothing is drawn, and nothing went to the server for any of it", D3D.Live.Count == 0 && core.Actions.Parsed.Count == sent, Kinds());
+        }
 
         plugin.TestShutdown();
         Check("clean shutdown", D3D.Live.Count == 0 && core.Handlers == 0, core.Handlers.ToString());
@@ -1838,6 +2171,330 @@ public static class DecalSim
             Game("You have killed 14 Drudge Raveners! You must kill 50 to complete your task.\n");
             Check("the next kill counts in the row and on the quest alike", kill.Line(1) == "Drudge Raveners Kill Task | In progress | 14 of 50 [Waypoint]"
                 && w.Label("lblQuestStep").Text == "3 of 4: Kill 50 Drudge Ravener (14 of 50)", kill.Line(1) + " / " + w.Label("lblQuestStep").Text);
+            // ---- 1.9: one of the step's monsters in sight. The marker goes on the nearest; Decal is only asked what it shows.
+            {
+                AcPos stand = new AcPos(0xBC9E0019, EmilyX, EmilyY - 100, EmilyZ);
+                FakeStaticText far = w.Label("lblDistance");
+                string placeLine = far.Text;
+                int made = core.WorldFilter.CollectionsMade, sent = core.Actions.Parsed.Count;
+                int npc = AddObject("Drudge Ravener", ObjectClass.Npc, stand.Offset(5, 0, 0));          // by that name, and no monster
+                int lost = AddObject("Drudge Ravener", ObjectClass.Monster, stand.Offset(8, 0, 0));
+                core.WorldFilter.Objects[lost].FakeLandblock = 0;                                       // one Decal has no place for
+                int lurker = AddObject("Drudge Lurker", ObjectClass.Monster, stand.Offset(10, 0, 0));   // another kind
+                AcPos ravenerAt = stand.Offset(40, 0, 0);
+                int ravener = AddObject("Drudge Ravener", ObjectClass.Monster, ravenerAt);
+                Chat.Clear();
+                Frames(1300);
+                D3DObj arrow = null;
+                foreach (D3DObj o in D3D.Live) if (KindOf(o) == "arrow") arrow = o;
+                Check("1.9, a Drudge Ravener in sight: the marker goes on it (not on an NPC of that name, another kind, or one with no place)",
+                    arrow != null && Math.Abs(arrow.Lat - ravenerAt.NS) < 1e-4 && Math.Abs(arrow.Lng - ravenerAt.EW) < 1e-4
+                    && far.Text.EndsWith(" (the nearest one in sight)", StringComparison.Ordinal) && far.Text.StartsWith("40 m ", StringComparison.Ordinal), far.Text + " / " + Kinds());
+                Check("...said once, in one line", Chat.Count == 1
+                    && Chat[0] == "[WP] Drudge Ravener in sight: the marker goes on the nearest one, a diamond on every other one within 75 m (/wp reach). /wp snap off keeps the marker on the step's place.", AllChat);
+                Check("...only monsters of the step's kind are asked where they stand (an NPC is, since 1.12, for the icons over NPCs)",
+                    core.WorldFilter.Objects[lurker].CoordReads == 0 && core.WorldFilter.Objects[ravener].CoordReads > 0,
+                    core.WorldFilter.Objects[lurker].CoordReads + " " + core.WorldFilter.Objects[npc].CoordReads);
+                Check("...Decal's lists are handed back, and nothing went to the server for it", core.WorldFilter.CollectionsMade > made
+                    && core.WorldFilter.CollectionsDisposed == core.WorldFilter.CollectionsMade && core.Actions.Parsed.Count == sent,
+                    (core.WorldFilter.CollectionsMade - made) + " made, " + core.Actions.Parsed.Count + " sent");
+                Check("...the quest's step and count are as they were", w.Label("lblQuestStep").Text == "3 of 4: Kill 50 Drudge Ravener (14 of 50)", w.Label("lblQuestStep").Text);
+                // it is killed: Decal has nothing by that id any more
+                core.WorldFilter.Objects.Remove(ravener);
+                Frames(300);
+                Check("it is gone from Decal's list: the marker is back on the step's place", far.Text == placeLine, far.Text + " / " + placeLine);
+                // Decal's world filter throws: the plugin answers "can't say", and after three looks the asking stops
+                ravener = AddObject("Drudge Ravener", ObjectClass.Monster, ravenerAt);
+                Frames(1300);
+                Check("(another one in sight: on it again, without another line)", far.Text.EndsWith(" (the nearest one in sight)", StringComparison.Ordinal) && Chat.Count == 1, far.Text + " / " + AllChat);
+                core.WorldFilter.Throw = true;
+                Frames(4500);
+                made = core.WorldFilter.CollectionsMade;
+                Check("Decal's world filter throws: back on the step's place, nothing said, the marker still drawn", far.Text == placeLine && Chat.Count == 1 && D3D.Live.Count > 0,
+                    far.Text + " / " + AllChat);
+                core.WorldFilter.Throw = false;
+                Frames(2500);
+                Check("...and Decal isn't asked for its monsters again by itself", far.Text == placeLine && core.WorldFilter.CollectionsMade == made, (core.WorldFilter.CollectionsMade - made).ToString());
+                core.Type("/wp status");
+                Check("...status says so", Said(" Monsters in sight: not looked for after an error (the game didn't say which monsters it shows); /wp snap on tries again."), AllChat);
+                Chat.Clear();
+                core.Type("/wp snap on");
+                Frames(300);
+                Check("/wp snap on tries again", far.Text.EndsWith(" (the nearest one in sight)", StringComparison.Ordinal)
+                    && Chat.Count == 1 && Chat[0] == "[WP] A step that has you kill something: when one of them is in sight, the marker goes on the nearest.", far.Text + " / " + AllChat);
+                Chat.Clear();
+                core.Type("/wp snap off");
+                Frames(300);
+                Check("/wp snap off: on the step's place, whatever is in sight", far.Text == placeLine
+                    && Chat.Count == 1 && Chat[0] == "[WP] The marker stays on a step's place, also when one of its monsters is in sight.", far.Text + " / " + AllChat);
+                core.Type("/wp snap on");
+                core.WorldFilter.Objects.Remove(npc);
+                core.WorldFilter.Objects.Remove(lost);
+                core.WorldFilter.Objects.Remove(lurker);
+                core.WorldFilter.Objects.Remove(ravener);
+                Frames(300);
+                Check("(none left: the step's place, for what follows)", far.Text == placeLine && core.Actions.Parsed.Count == sent, far.Text);
+            }
+            // ---- 1.11: every one of the step's monsters within reach gets a diamond of its own, through the real drawer;
+            // and the icon over the marker says who stands under it
+            {
+                AcPos stand = new AcPos(0xBC9E0019, EmilyX, EmilyY - 100, EmilyZ);
+                FakeStaticText far = w.Label("lblDistance");
+                string placeLine = far.Text;
+                int sent = core.Actions.Parsed.Count;
+                Check("1.12, a kill task sized for level 45, you at 126: its marker's diamond is gray", Shown("pic:diamond_gray").Count == 1 && Count("pic:diamond") == 0, Kinds());
+                core.CharacterFilter.FakeLevel = 50;            // (a match: what follows is as it was in 1.11; the colors have checks of their own)
+                Frames(300);
+                Check("1.11, a kill step with none of them in sight: one diamond, on the step's place, and no icon", Shown("pic:diamond").Count == 1
+                    && Kinds().IndexOf("pic:bang", StringComparison.Ordinal) < 0 && Kinds().IndexOf("pic:question", StringComparison.Ordinal) < 0, Kinds());
+                AcPos nearAt = stand.Offset(0, 20, 0), secondAt = stand.Offset(40, 0, 0), thirdAt = stand.Offset(-50, 0, 0), farAt = stand.Offset(0, -80, 0);
+                int second = AddObject("Drudge Ravener", ObjectClass.Monster, secondAt);
+                int near = AddObject("Drudge Ravener", ObjectClass.Monster, nearAt);
+                int third = AddObject("Drudge Ravener", ObjectClass.Monster, thirdAt);
+                int farOne = AddObject("Drudge Ravener", ObjectClass.Monster, farAt);
+                int lurker = AddObject("Drudge Lurker", ObjectClass.Monster, stand.Offset(10, 0, 0));       // another kind
+                int npc = AddObject("Drudge Ravener", ObjectClass.Npc, stand.Offset(5, 0, 0));             // by that name, and no monster
+                Chat.Clear();
+                Frames(1300);
+                core.CharacterFilter.FakeLevel = 126;
+                Frames(300);
+                Check("1.12, at level 126 the task is far below you: the marker's diamond and the monsters' are gray, every one", Shown("pic:diamond_gray").Count == 3
+                    && Count("pic:diamond") == 0 && Over(Shown("pic:diamond_gray"), nearAt) != null && Over(Shown("pic:diamond_gray"), secondAt) != null
+                    && Over(Shown("pic:diamond_gray"), thirdAt) != null, Kinds());
+                core.CharacterFilter.FakeLevel = 60;
+                Frames(300);
+                Check("...at level 60 green", Shown("pic:diamond_green").Count == 3 && Count("pic:diamond_gray") == 0 && Count("pic:diamond") == 0, Kinds());
+                D3D.FailIconFile = true;
+                core.CharacterFilter.FakeLevel = 126;
+                Frames(300);
+                Check("...the gray picture won't load: gray cubes stand in, for the marker and for the monsters", Kinds() == "arrow,cube,cube,cube,edge,edge,text,text"
+                    && Cube() != null && Cube().ColorValue == unchecked((int)0xFFA0A09C), Kinds());
+                core.CharacterFilter.FakeLevel = 60;
+                Frames(300);
+                Check("...green cubes for green", Cube() != null && Cube().ColorValue == unchecked((int)0xFF3CB43C) && Kinds() == "arrow,cube,cube,cube,edge,edge,text,text", Kinds());
+                D3D.FailIconFile = false;
+                core.CharacterFilter.FakeLevel = 50;
+                Frames(300);
+                Check("...at level 50 as they come", Shown("pic:diamond").Count == 3 && Count("pic:diamond_green") == 0 && Kinds().IndexOf("cube", StringComparison.Ordinal) < 0, Kinds());
+                List<D3DObj> dia = Shown("pic:diamond");
+                Check("four of them around you: a diamond over each of the three within 75 m, and over nothing else", dia.Count == 3
+                    && Over(dia, nearAt) != null && Over(dia, secondAt) != null && Over(dia, thirdAt) != null, Kinds() + " / " + dia.Count + " shown");
+                Check("...no icon over any of them; the label and the arrow are the nearest one's", Kinds() == "arrow,edge,edge,pic:diamond,pic:diamond,pic:diamond,text,text"
+                    && Arrow() != null && Math.Abs(Arrow().Lat - nearAt.NS) < 1e-4 && Math.Abs(Arrow().Lng - nearAt.EW) < 1e-4
+                    && far.Text.StartsWith("20 m ", StringComparison.Ordinal) && far.Text.EndsWith(" (the nearest one in sight)", StringComparison.Ordinal), Kinds() + " / " + far.Text);
+                D3DObj at40 = Over(dia, secondAt), at20 = Over(dia, nearAt), at50 = Over(dia, thirdAt);
+                Check("...each as big as a diamond that stands alone, for how far it is", at40 != null && at20 != null && at50 != null
+                    && Math.Abs(at40.ScaleValue - (Math.Sqrt(40 * 40 + 0.7 * 0.7) + Engine.CameraBack) * Engine.LoneDiamondPerMeter) < 1e-3
+                    && Math.Abs(at50.ScaleValue - (Math.Sqrt(50 * 50 + 0.7 * 0.7) + Engine.CameraBack) * Engine.LoneDiamondPerMeter) < 1e-3
+                    && Math.Abs(at20.ScaleValue - (Math.Sqrt(20 * 20 + 0.7 * 0.7) + Engine.CameraBack) * Engine.LoneDiamondPerMeter) < 1e-3,
+                    at40 == null || at20 == null || at50 == null ? "" : at40.ScaleValue + " " + at50.ScaleValue + " " + at20.ScaleValue);
+                Check("...nothing new is said about it, and nothing went to the server", Chat.Count == 0 && core.Actions.Parsed.Count == sent, AllChat);
+                Check("...only the step's monsters are asked where they stand", core.WorldFilter.Objects[lurker].CoordReads == 0
+                    && core.WorldFilter.Objects[farOne].CoordReads > 0, core.WorldFilter.Objects[lurker].CoordReads + " " + core.WorldFilter.Objects[npc].CoordReads);
+
+                // killed, and another one walks up: the diamond is put away and used again
+                int pictures = D3D.IconFileCalls, objects = D3D.Made.Count;
+                core.WorldFilter.Objects.Remove(second);
+                Frames(200);
+                Check("one of them is killed: its diamond is out of sight at the next pass, and kept", Shown("pic:diamond").Count == 2 && Over(Shown("pic:diamond"), secondAt) == null
+                    && Count("pic:diamond") == 3, Kinds() + " / " + Shown("pic:diamond").Count + " shown");
+                AcPos walkedUp = secondAt.Offset(0, 5, 0);
+                second = AddObject("Drudge Ravener", ObjectClass.Monster, walkedUp);
+                Frames(1300);
+                Check("another one walks up: the diamond that was put away goes on it; no picture is read and no object made for it", Shown("pic:diamond").Count == 3
+                    && Over(Shown("pic:diamond"), walkedUp) != null && D3D.IconFileCalls == pictures && D3D.Made.Count == objects, (D3D.Made.Count - objects) + " made");
+                AcPos walked = thirdAt.Offset(0, 6, 0);
+                core.WorldFilter.Objects[third].FakePos = new Vector3Object(walked.X, walked.Y, walked.Z);
+                Frames(200);
+                Check("one of them walks on: its diamond goes with it at the next pass", Over(Shown("pic:diamond"), walked) != null && Over(Shown("pic:diamond"), thirdAt) == null
+                    && Shown("pic:diamond").Count == 3, Kinds());
+
+                // a diamond's 3D object goes bad, the way they do when the game's device is reset: that one is made again
+                D3DObj bad = Over(Shown("pic:diamond"), walked);
+                if (bad != null) bad.Stale = true;
+                walked = walked.Offset(0, 3, 0);
+                core.WorldFilter.Objects[third].FakePos = new Vector3Object(walked.X, walked.Y, walked.Z);
+                Frames(300);
+                Check("a diamond's 3D object goes stale: it alone is thrown away and made again, the others are the objects they were", bad != null && bad.Disposed
+                    && Shown("pic:diamond").Count == 3 && Over(Shown("pic:diamond"), walked) != null && D3D.Made.Count == objects + 1
+                    && !at20.Disposed && Over(Shown("pic:diamond"), nearAt) == at20, (D3D.Made.Count - objects) + " made");
+                // ...and again, and again: each time it is a failure by itself, not the third in a row that would end the trying
+                for (int again = 0; again < 3; again++)
+                {
+                    bad = Over(Shown("pic:diamond"), walked);
+                    if (bad != null) bad.Stale = true;
+                    walked = walked.Offset(0, 1, 0);
+                    core.WorldFilter.Objects[third].FakePos = new Vector3Object(walked.X, walked.Y, walked.Z);
+                    Frames(300);
+                }
+                Check("...as often as it happens, with good passes between", Shown("pic:diamond").Count == 3 && Over(Shown("pic:diamond"), walked) != null
+                    && D3D.Made.Count == objects + 4, (D3D.Made.Count - objects) + " made");
+
+                // the reach is yours to set
+                Chat.Clear();
+                core.Type("/wp reach 0");
+                Frames(200);
+                Check("/wp reach 0: only the nearest one is marked", Shown("pic:diamond").Count == 1 && Over(Shown("pic:diamond"), nearAt) != null
+                    && Chat.Count == 1 && Chat[0] == "[WP] A step that has you kill something: only the nearest one in sight is marked.", AllChat);
+                Chat.Clear();
+                core.Type("/wp status");
+                Check("...status has no line about monster diamonds then (the ones put away don't count as showing)", !Said("Monster diamonds") && Count("pic:diamond") == 3
+                    && Said(" The marker is on the nearest Drudge Ravener in sight. "), AllChat);
+                Chat.Clear();
+                core.Type("/wp reach 75");
+                Frames(200);
+                Check("/wp reach 75: the others again", Shown("pic:diamond").Count == 3
+                    && Chat.Count == 1 && Chat[0] == "[WP] A step that has you kill something: every one of them within 75 m of you gets a diamond.", AllChat);
+                Chat.Clear();
+                core.Type("/wp status");
+                Check("status counts them, and says what Decal shows", Said(" The marker is on the nearest Drudge Ravener in sight; 2 more within 75 m have a diamond.")
+                    && Said(", range 60 m, reach 75 m, meters.") && Said("Monster diamonds: 2 showing."), AllChat);
+
+                // Decal can make neither pictures nor shapes any more: the ones that are needed now go without, the rest stays
+                D3D.FailIconFile = true;
+                D3D.FailShape = true;
+                int fourth = AddObject("Drudge Ravener", ObjectClass.Monster, stand.Offset(30, 30, 0));
+                int fifth = AddObject("Drudge Ravener", ObjectClass.Monster, stand.Offset(-30, 30, 0));
+                int live = D3D.Live.Count;
+                Frames(1800);
+                Check("two more walk up while Decal can't make a diamond: three diamonds stay, on the nearest of them, and the marker is as it was",
+                    Shown("pic:diamond").Count == 3 && Over(Shown("pic:diamond"), nearAt) == at20 && Over(Shown("pic:diamond"), walkedUp) != null
+                    && Over(Shown("pic:diamond"), stand.Offset(30, 30, 0)) != null && D3D.Live.Count == live && Arrow() != null, Kinds() + " / " + Shown("pic:diamond").Count + " shown");
+                Chat.Clear();
+                core.Type("/wp status");
+                Check("...status says how many couldn't be made, and why; what it says of the marker's own diamond is as it was",
+                    Said("[WP] Monster diamonds: 2 showing, 2 couldn't be made (no shapes today).") && Said("[WP] Diamond: picture."), AllChat);
+                D3D.FailIconFile = false;
+                D3D.FailShape = false;
+                int tried = D3D.IconFileCalls;
+                Frames(1500);
+                Check("...and they are not tried at every pass from then on", D3D.IconFileCalls == tried && Shown("pic:diamond").Count == 3, (D3D.IconFileCalls - tried).ToString());
+                Chat.Clear();
+                core.Type("/wp snap off");
+                Frames(300);
+                Check("/wp snap off: the marker on the step's place, and the monsters' diamonds out of sight", Shown("pic:diamond").Count == 1 && far.Text == placeLine, Kinds() + " / " + far.Text);
+                core.Type("/wp clear");
+                Frames(200);
+                Check("the marker cleared: every 3D object is gone, the monsters' diamonds too", D3D.Live.Count == 0, Kinds());
+                core.Type("/wp snap on");
+                core.Type("/wp quest");
+                Frames(1500);
+                Check("the quest's marker again: a fresh start, with a diamond for each of the five within reach", Shown("pic:diamond").Count == 5
+                    && Over(Shown("pic:diamond"), stand.Offset(-30, 30, 0)) != null && Over(Shown("pic:diamond"), walked) != null, Kinds() + " / " + Shown("pic:diamond").Count + " shown");
+
+                // a crowd: the marker's own diamond and sixteen more, on the nearest
+                List<int> crowd = new List<int>();
+                for (int i = 0; i < 20; i++) crowd.Add(AddObject("Drudge Ravener", ObjectClass.Monster, stand.Offset(3 + i, -12, 0)));
+                Frames(1300);
+                Check("twenty more walk up: seventeen diamonds, and none on the ones farther off", Shown("pic:diamond").Count == 17 && Count("pic:diamond") == 17
+                    && Over(Shown("pic:diamond"), stand.Offset(3, -12, 0)) != null && Over(Shown("pic:diamond"), stand.Offset(17, -12, 0)) != null
+                    && Over(Shown("pic:diamond"), walkedUp) == null && Over(Shown("pic:diamond"), stand.Offset(22, -12, 0)) == null, Shown("pic:diamond").Count + " shown");
+                Chat.Clear();
+                core.Type("/wp status");
+                Check("...status counts them", Said("; 16 more within 75 m have a diamond.") && Said("[WP] Monster diamonds: 16 showing."), AllChat);
+                foreach (int id in crowd) core.WorldFilter.Objects.Remove(id);
+                Frames(1300);
+                Check("the crowd gone: the five again, the other twelve diamonds put away", Shown("pic:diamond").Count == 5 && Count("pic:diamond") == 17, Shown("pic:diamond").Count + " shown");
+
+                // none of them can be made from the start: the marker's own diamond was there before the trouble
+                core.Type("/wp reach 0");
+                core.Type("/wp clear");
+                core.Type("/wp quest");
+                Frames(1500);
+                Check("(a fresh start with only the nearest one marked)", Shown("pic:diamond").Count == 1 && Count("pic:diamond") == 1, Kinds());
+                D3D.FailIconFile = true;
+                D3D.FailShape = true;
+                core.Type("/wp reach 75");
+                Frames(1500);
+                Chat.Clear();
+                core.Type("/wp status");
+                Check("no monster diamond can be made at all: the marker stays as it is, and status says how many are missing",
+                    Shown("pic:diamond").Count == 1 && Arrow() != null && Said("[WP] Monster diamonds: 0 showing, 4 couldn't be made (no shapes today)."), AllChat);
+                D3D.FailIconFile = false;
+                D3D.FailShape = false;
+                core.Type("/wp clear");
+                Chat.Clear();
+                core.Type("/wp status");
+                Check("...the marker cleared: status has no more to say about the diamonds that couldn't be made", !Said("Monster diamonds") && Said("[WP] 3D objects:"), AllChat);
+                core.Type("/wp quest");
+                Frames(1500);
+                Check("...and after the next fresh start they are all there", Shown("pic:diamond").Count == 5, Kinds());
+                foreach (int id in new int[] { second, near, third, farOne, lurker, npc, fourth, fifth }) core.WorldFilter.Objects.Remove(id);
+                Frames(300);
+                Check("all of them gone: one diamond, on the step's place", Shown("pic:diamond").Count == 1 && far.Text == placeLine && Count("pic:diamond") == 5, Kinds() + " / " + far.Text);
+
+                // who stands under the marker: the ? on the NPC you go back to, the ! on him where the task begins
+                QuestTable quests;
+                using (Stream res = typeof(PluginCore).Assembly.GetManifestResourceStream("WaypointMarker.quests.tsv.gz")) quests = QuestTable.LoadGzip(res);
+                Quest task = quests.ByName("Drudge Ravener kill task (Jarvis Hammerstone)");
+                Check("(the task in the DLL's table: a portal, the talk, the killing, the way back)", task != null && task.Steps.Length == 4 && task.Steps[3].Spots.Length > 0);
+                if (task != null && task.Steps.Length == 4 && task.Steps[3].Spots.Length > 0)
+                {
+                    core.Type("/wp quest next");
+                    StandAt(task.Steps[3].Spots[0].Pos.Offset(12, 0, 0));
+                    Frames(1500);
+                    Check("the step after the killing, at the NPC: the ? over him, with the small diamond under it",
+                        w.Label("lblQuestStep").Text == "4 of 4: Go back to Jarvis Hammerstone"
+                        && ShownKinds() == "arrow,edge,edge,pic:diamond,pic:question,text,text", w.Label("lblQuestStep").Text + " / " + ShownKinds());
+                    Check("...the monsters' diamonds are kept out of sight, for the next kill step", Count("pic:diamond") == 5 && Shown("pic:diamond").Count == 1, Kinds());
+                    D3DObj mark = Pic("question"), spot = Shown("pic:diamond").Count == 1 ? Shown("pic:diamond")[0] : null;
+                    Check("...the ? stands over the diamond, and is the bigger of the two", mark != null && spot != null && mark.Alt > spot.Alt && mark.ScaleValue > spot.ScaleValue * 2
+                        && mark.VisibleValue && spot.VisibleValue);
+                    core.CharacterFilter.FakeLevel = 126;
+                    Frames(300);
+                    Check("1.12, at level 126 the ? and its diamond are gray, like the task; the diamonds put away for monsters went with the old color",
+                        ShownKinds() == "arrow,edge,edge,pic:diamond_gray,pic:question_gray,text,text" && Count("pic:diamond") == 0 && D3D.Live.Count == 7, Kinds());
+                    core.CharacterFilter.FakeLevel = 60;
+                    Frames(300);
+                    Check("...at level 60 green", ShownKinds() == "arrow,edge,edge,pic:diamond_green,pic:question_green,text,text", ShownKinds());
+                    core.CharacterFilter.FakeLevel = 50;
+                    Frames(300);
+                    Check("...and at level 50 as they come", ShownKinds() == "arrow,edge,edge,pic:diamond,pic:question,text,text", ShownKinds());
+                    core.Type("/wp quest back");
+                    core.Type("/wp quest back");
+                    Frames(1500);
+                    Check("the talk the task begins with: the ! over him, as it comes at level 50 (the task pays a quarter of a level up to 45: a match)",
+                        w.Label("lblQuestStep").Text == "2 of 4: Talk to Jarvis Hammerstone" && core.CharacterFilter.FakeLevel == 50
+                        && ShownKinds() == "arrow,edge,edge,pic:bang,pic:diamond,text,text", w.Label("lblQuestStep").Text + " / " + ShownKinds());
+                    core.CharacterFilter.FakeLevel = 126;
+                    Frames(300);
+                    Check("1.12, at level 126 the ! and its diamond are gray: the task is far below you", ShownKinds() == "arrow,edge,edge,pic:bang_gray,pic:diamond_gray,text,text", ShownKinds());
+                    core.CharacterFilter.FakeLevel = 60;
+                    Frames(300);
+                    Check("...at level 60 green: somewhat below you", ShownKinds() == "arrow,edge,edge,pic:bang_green,pic:diamond_green,text,text", ShownKinds());
+                    core.CharacterFilter.FakeLevel = 50;
+                    Frames(300);
+                    core.Type("/wp icon question");
+                    Frames(300);
+                    Check("...whatever icon is chosen for your own waypoints", ShownKinds() == "arrow,edge,edge,pic:bang,pic:diamond,text,text", ShownKinds());
+                    core.Type("/wp icon off");
+                    Frames(300);
+                    Check("/wp icon off: no ! either, a diamond alone", ShownKinds() == "arrow,edge,edge,pic:diamond,text,text", ShownKinds());
+                    core.Type("/wp icon bang");
+                    core.Type("/wp quest back");
+                    Frames(1500);
+                    Check("the portal on the way to him: a diamond, no icon", w.Label("lblQuestStep").Text == "1 of 4: Use Escape Portal"
+                        && Kinds().IndexOf("pic:bang", StringComparison.Ordinal) < 0 && Kinds().IndexOf("pic:question", StringComparison.Ordinal) < 0
+                        && Shown("pic:diamond").Count == 1, w.Label("lblQuestStep").Text + " / " + Kinds());
+                    core.Type("/wp quest clear");
+                    core.Type("/wp here");
+                    StandAt(stand.Offset(30, 0, 0));
+                    Frames(300);
+                    core.CharacterFilter.FakeLevel = 126;
+                    Frames(300);
+                    Check("a waypoint of your own: the icon you chose and a diamond as it comes, at any level, and nothing kept from the quest", Kinds() == "arrow,edge,edge,pic:bang,pic:diamond,text,text", Kinds());
+                    core.CharacterFilter.FakeLevel = 50;
+                    core.Type("/wp clear");
+                }
+                // back to the kill step, the way a click on the row's button gets there
+                StandAt(stand);
+                kill.ClickRow(1, Engine.TrackGoColumn);
+                Frames(300);
+                Check("(the kill step again, for what follows)", w.Label("lblQuestStep").Text == "3 of 4: Kill 50 Drudge Ravener (14 of 50)" && far.Text == placeLine
+                    && core.Actions.Parsed.Count == sent, w.Label("lblQuestStep").Text + " / " + far.Text + " / " + placeLine);
+                core.CharacterFilter.FakeLevel = 126;
+                Chat.Clear();
+            }
             // the other one: the server's description says nothing ("kill counter"), so the row has the flag's name,
             // and the button still knows whose task it is
             Chat.Clear();
@@ -2187,7 +2844,7 @@ public static class DecalSim
         Check("no picture files: the game's icon and a cube stand in", Kinds() == "arrow,cube,edge,edge,game,text,text", Kinds());
         Chat.Clear();
         core.Type("/wp status");
-        Check("status explains", Said("because the picture didn't load (picture file missing)") && Said("bang.png MISSING, question.png MISSING, diamond.png MISSING."), AllChat);
+        Check("status explains", Said("because the picture didn't load (picture file missing)") && Said("bang.png MISSING, question.png MISSING, diamond.png MISSING, bang_green.png MISSING, bang_gray.png MISSING, question_green.png MISSING, question_gray.png MISSING, diamond_green.png MISSING, diamond_gray.png MISSING."), AllChat);
         core.Type("/wp icon question");
         core.Type("/wp here Spot");
         Chat.Clear();

@@ -17,6 +17,7 @@ What it checks:
      everything fits (bottom edge at most height - 46: VVS counts title bar and tab row inside the height),
      and each list's columns stay clear of its scroll bar.
   6. The icons are 128x128 PNGs with transparency; the place table and the quest table unpack and have sane rows.
+  7. One version everywhere: the DLL's own, the one in src/Engine.cs that /wp status says, and the newest entry of CHANGELOG.md.
 Needs: dnfile (pip install dnfile). Pillow is optional (icon check).
 """
 import gzip
@@ -237,6 +238,24 @@ def main():
         if need not in refs:
             bad("missing reference " + need)
 
+    # ---- 7. one version everywhere (checked here, next to the other facts about the DLL itself)
+    try:
+        code = open(os.path.join(src, "src", "Engine.cs"), encoding="utf-8").read()
+        log = open(os.path.join(src, "CHANGELOG.md"), encoding="utf-8").read()
+        said = re.search(r'public const string Version = "([0-9]+(?:\.[0-9]+)*)";', code)
+        newest = re.search(r"^## ([0-9]+(?:\.[0-9]+)*)[ \t]*$", log, re.M)
+        if not said:
+            bad("no Version constant found in src/Engine.cs")
+        else:
+            parts = said.group(1).split(".")
+            padded = ".".join(parts + ["0"] * (4 - len(parts)))
+            if me.version != padded:
+                bad("the DLL is version %s, src/Engine.cs says %s" % (me.version, said.group(1)))
+            if not newest or newest.group(1) != said.group(1):
+                bad("the newest entry of CHANGELOG.md is %s, src/Engine.cs says %s" % (newest.group(1) if newest else "missing", said.group(1)))
+    except IOError as ex:
+        bad("the version can't be checked: %s" % ex)
+
     # ---- 2. the plugin class
     plugin = []
     for i, td in enumerate(me.t.TypeDef.rows):
@@ -365,7 +384,7 @@ def main():
 
     # ---- 4. embedded files
     res = resources(me)
-    for name in ("mainView.xml", "places.tsv.gz", "quests.tsv.gz", "bang.png", "question.png", "diamond.png"):
+    for name in ("mainView.xml", "places.tsv.gz", "quests.tsv.gz", "bang.png", "question.png", "diamond.png", "bang_green.png", "bang_gray.png", "question_green.png", "question_gray.png", "diamond_green.png", "diamond_gray.png"):
         full = "WaypointMarker." + name
         disk = os.path.join(src, "res", name)
         if full not in res:
@@ -491,7 +510,7 @@ def main():
         notes.append("lists clear of their scroll bars: " + ", ".join(lists))
 
     # ---- 6. icons and table
-    for name in ("bang.png", "question.png", "diamond.png"):
+    for name in ("bang.png", "question.png", "diamond.png", "bang_green.png", "bang_gray.png", "question_green.png", "question_gray.png", "diamond_green.png", "diamond_gray.png"):
         data = res.get("WaypointMarker." + name, b"")
         if data[:8] != b"\x89PNG\r\n\x1a\n":
             bad(name + " is not a PNG")
@@ -583,7 +602,9 @@ def main():
                 steps_here = 0
                 step_kinds.append([])
                 step_things.append([])
-                if int(f[1]) != quests or not f[2] or f[3][:1] not in "kgto" or f[3][1:].strip("ch") or int(f[6]) < -1:
+                # kinds: k kill task, g hand-in, t task from an NPC, o an object in the world, f one that ends in a
+                # quest flag (since 1.10: written down by hand); then c and h for a long chain, a step with no place
+                if int(f[1]) != quests or not f[2] or f[3][:1] not in tuple("kgtof") or f[3][1:].strip("ch") or int(f[6]) < -1:
                     bad("quest table: bad quest row " + line[:60])
                     break
             elif f[0] == "S":

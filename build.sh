@@ -36,6 +36,12 @@ $CSC -nologo -noconfig -nostdlib -langversion:3 -warn:4 -nowarn:1701,1702,1030,0
   -resource:res/quests.tsv.gz,WaypointMarker.quests.tsv.gz \
   -resource:res/bang.png,WaypointMarker.bang.png \
   -resource:res/question.png,WaypointMarker.question.png \
+  -resource:res/bang_green.png,WaypointMarker.bang_green.png \
+  -resource:res/bang_gray.png,WaypointMarker.bang_gray.png \
+  -resource:res/question_green.png,WaypointMarker.question_green.png \
+  -resource:res/question_gray.png,WaypointMarker.question_gray.png \
+  -resource:res/diamond_green.png,WaypointMarker.diamond_green.png \
+  -resource:res/diamond_gray.png,WaypointMarker.diamond_gray.png \
   -resource:res/diamond.png,WaypointMarker.diamond.png \
   -out:"$OUT/WaypointMarker.dll" \
   src/Properties/AssemblyInfo.cs src/Geo.cs src/TextFit.cs src/Camera.cs src/Places.cs src/Route.cs src/Quests.cs src/Settings.cs src/Interfaces.cs src/Tracker.cs src/Engine.cs src/EngineQuests.cs src/EngineTracker.cs \

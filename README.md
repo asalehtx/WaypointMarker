@@ -21,7 +21,8 @@ WaypointMarker is its own project. It is not part of ACE, and the ACE team has n
 
 - **Marks a spot in the 3D world.** `/wp Emily Yarow`, `/wp blacksmith`, `/wp mage academy`, map coordinates, whatever you have selected, or where you stand. The marker is a quest icon (a gold "!" by default), a small gold diamond at the exact spot, the name, and under it the distance. An arrow over your own head points at it, for when it's behind you or behind a hill.
 - **Shows the fast way.** When the target is far, it plans the trip over portals, recalls and lifestones, says it once in chat, and puts the marker on the next step.
-- **Walks you through quests.** `/wp quest polar ursuin` finds the quest, lists its steps, and moves the marker from step to step as you do them.
+- **Walks you through quests.** `/wp quest polar ursuin` finds the quest, lists its steps, and moves the marker from step to step as you do them. The marker says what stands under it: "!" over the NPC who has the quest for you, "?" over the NPC who waits for you to come back, and a diamond with no icon over monsters and things. On a step that has you kill something, the marker goes on the nearest one in sight, and every other one within reach gets a diamond of its own.
+- **Shows who has a quest for you.** Every NPC around you with a quest you can take right now gets a "!" over its head. An NPC who waits for something you have (an item in your pack, a finished kill task) gets a "?". Both are yellow when the quest is about your level, green when it is somewhat below you, gray when it is far below you. The diamonds of the quest you follow have the same three colors.
 - **Tracks your quests.** The Tracker tab lists your own quest flags the way the server reports them: timers that are still running and for how long, kill tasks and their counts, and what you have done for good. A quest that is ready again has a **Restart** button, a finished kill task has **Hand in**, and a kill task you are on has **Waypoint**, which marks where its monsters are.
 
 [GUIDE.md](GUIDE.md) has the details. [CHANGELOG.md](CHANGELOG.md) has what each version added.
@@ -43,7 +44,7 @@ It has been run in the game on an ACE server. Routes, quest steps and the tracke
 
 You need the Asheron's Call client with [Decal](https://www.decaldev.com/) 2.9.7.x or 2.9.8.x. Virindi View Service is optional: the window uses it when it's loaded, and a plain Decal window when it isn't. No other plugin is needed, and it doesn't touch any other plugin.
 
-1. Download `WaypointMarker-1.8.zip` from the [Releases](https://github.com/asalehtx/WaypointMarker/releases) page.
+1. Download the newest `WaypointMarker` zip from the [Releases](https://github.com/asalehtx/WaypointMarker/releases) page.
 2. Right-click the zip > Properties > check **Unblock** > OK. Then extract it.
 3. Put `WaypointMarker.dll` in a folder where it can stay.
 4. Close the game. In the Decal agent: **Add** > **Browse** > pick `WaypointMarker.dll`. Leave the box next to it checked.
@@ -74,7 +75,7 @@ The window (a "Waypoint" entry in Decal's bar, or in Virindi's) has the same thi
 
 - It never moves your character, never presses a key and casts nothing.
 - **It sends one thing to the server, and only when you click for it:** the chat command `/myquests`, once, when you click the tracker's Refresh (or type `/wp tracker refresh`). Nothing at login, nothing on a timer, nothing else, ever. Untick "Quest tracker: Refresh sends /myquests for me" on the Options tab (or `/wp tracker send off`) and it sends nothing at all.
-- It reads what the game shows you anyway: the chat lines going by, which spells you start casting, the portals Decal sees around you, and what Decal says is in your pack. Your chat is never changed. The only thing kept out of it is the answer to a `/myquests` the plugin sent itself, because the tracker shows that.
+- It reads what the game shows you anyway: the chat lines going by, which spells you start casting, the portals, the NPCs and (on a step that has you kill something) the monsters Decal sees around you, and what Decal says is in your pack. Your chat is never changed. The only thing kept out of it is the answer to a `/myquests` the plugin sent itself, because the tracker shows that.
 - It reads where the game's camera is from the client's own memory: one pointer and 256 bytes, read only. That is how the marker stands flat to your screen at any zoom. `/wp camera off` turns the reading off, and the marker then works without it.
 - It draws with Decal's D3DService, the same service other plugins draw with.
 
@@ -137,6 +138,10 @@ The window (a "Waypoint" entry in Decal's bar, or in Virindi's) has the same thi
 /wp portals forget <n>     drop one of them (or: all)
 
 /wp icon bang | question | contract | off
+                           the icon over a waypoint of your own. A quest's
+                           steps pick theirs: ! where it begins, ? where you
+                           come back to, none over monsters and things.
+                           off = no icon on the marker
 /wp diamond | arrow | label | shadow  on | off
 /wp camera on | off        go by the game's real camera (on), or lay the marker
                            out without it (off)
@@ -147,6 +152,16 @@ The window (a "Waypoint" entry in Decal's bar, or in Virindi's) has the same thi
 /wp yards | meters
 /wp click on | off         clicking coordinates in chat marks them (the links
                            UtilityBelt and GoArrow make)
+/wp snap on | off          a step that has you kill something: the marker goes
+                           on the nearest one in sight (on), or stays on the
+                           step's place (off)
+/wp reach 0-300            on such a step, every other one of them within this
+                           many meters of you gets a diamond of its own (75 as
+                           it comes; 0 = only the nearest one is marked)
+/wp npcs on | off          a ! over each NPC around you that has a quest you
+                           can take, a ? over each one that waits for something
+                           you have; yellow, green or gray by the quest's level
+                           against yours
 /wp test | test off        a row of samples of every part, 12 m ahead
 /wp status                 what's marked, what's drawn, the quest, any errors
 /wp help
@@ -168,14 +183,15 @@ The window (a "Waypoint" entry in Decal's bar, or in Virindi's) has the same thi
    50 recall spells that always land on the same spot
    50 towns
 1,755 dungeons, 1,014 of them by name; a way in on record for 746
-8,172 quests in 25,255 steps, with 11,328 places for them
-2,404 of the server's quest flags tied to their quests
+8,173 quests in 25,261 steps, with 11,334 places for them
+2,405 of the server's quest flags tied to their quests
 ```
 
 All of it is worked out by program from the ACE world database (ACE-World-16PY plus its patches up to October 2026), the data stock ACE servers run on. So:
 
 - It is stock Asheron's Call. A server's own additions and changes aren't in it.
 - The quests are a program's reading of the data, not a walkthrough somebody wrote. It knows who, what and where. It doesn't know how to get through a dungeon, which lever opens which door, or that a boss needs a group.
+- One quest has the order of its steps written down by hand: Dark Isle Flagging, which ends in a quest flag and not in a reward, so the program can't find it by itself. What its steps name and where those things stand is from the same data, and checked against it.
 - Rewards and timers are the stock numbers. A server may have changed them.
 
 ## Files it writes
@@ -188,7 +204,7 @@ In `Documents\Asheron's Call\WaypointMarker\`:
 <Server>_places.txt               saved places, shared by your characters on a server
 <Server>_travel.txt               portals learned on a server and portals you skipped
 <Server>_<Character>_quests.txt   the tracker's list, as /myquests last printed it
-icons\                            the three pictures (written by the plugin)
+icons\                            the nine pictures (written by the plugin)
 errors.txt                        only if something went wrong
 ```
 
@@ -208,15 +224,16 @@ tests/run_all.sh 10    builds it and runs every offline check, ten runs in a row
 
 The DLL targets the .NET 2.0 runtime (AnyCPU) and is built against Decal.Adapter 2.9.7.5 and VirindiViewService 1.0.0.47, so it loads on Decal 2.9.7.x and 2.9.8.x. The build is deterministic: the same source gives the same DLL, byte for byte. [deps/README.md](deps/README.md) says what the scripts need and where they look for it.
 
-The tests run without the game: about 2,000 checks of the logic against a fake game, about 470 of the plugin's own code against a stand-in Decal, a check of the built DLL (every Decal and Virindi call it makes exists in the real DLLs, and the only thing it can make the game send is `/myquests`), and a rebuild of both tables from the ACE database that must match the shipped ones byte for byte.
+The tests run without the game: about 2,150 checks of the logic against a fake game, about 500 of the plugin's own code against a stand-in Decal, a check of the built DLL (every Decal and Virindi call it makes exists in the real DLLs, and the only thing it can make the game send is `/myquests`), and a rebuild of both tables from the ACE database that must match the shipped ones byte for byte.
 
 ```
 src/      the plugin (Engine.cs is the logic, EngineQuests.cs the quests,
           EngineTracker.cs and Tracker.cs the quest tracker, Route.cs the routes,
           DecalDrawer.cs draws, Camera.cs reads the camera, MainView.cs is the window)
-res/      the window layout, the three pictures, the place table, the quest table
+res/      the window layout, the nine pictures, the place table, the quest table
 tools/    build_places.py and build_quests.py make the tables from the ACE
-          database; make_icons.py draws the pictures
+          database (quests_by_hand.txt lists the quests whose steps are put in
+          order by hand); make_icons.py draws the pictures
 tests/    the offline tests; run_all.sh runs them all
 ```
 

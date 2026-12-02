@@ -25,6 +25,17 @@ namespace WaypointMarker
         internal const double QuestAreaNear = 60.0;   // m: this close to the middle of a spawn area is "there"
         internal const double QuestPortalNear = 15.0; // m: going into portal space this close to a step's portal is taking it
         const int QuestTitleMax = 40;                 // letters of a step on the marker
+        // ---- a step's monsters in sight (1.9)
+        /// <summary>How often the game is asked which of the step's monsters it shows around you.</summary>
+        internal const int PreyLookMs = 1000;
+        /// <summary>m: a monster counts as in sight this close, and the one the marker is on stays its own this far.</summary>
+        internal const double PreyRange = 300.0, PreyKeep = 350.0;
+        /// <summary>Another one takes the marker only when it is clearly nearer: under this share of the distance, and by this many meters.</summary>
+        internal const double PreySwitch = 0.6, PreySwitchMeters = 10.0;
+        /// <summary>m: the arrow over your head is aimed again when the monster has moved this far.</summary>
+        internal const double PreyArrowMeters = 3.0;
+        /// <summary>The game not saying what it shows, this many looks in a row: no more asking until something changes.</summary>
+        internal const int PreyFailsMax = 3;
 
         static readonly Regex KillRe = new Regex(
             @"^You have killed (?<n>\d+) (?<what>.+?)! (?:(?<done>Your task is complete!)|You must kill (?<of>\d+) to complete your task\.)");
@@ -44,7 +55,17 @@ namespace WaypointMarker
         int questKills = -1, questKillsOf;  // a kill task's count, as the game last said it
         int questCarry = -1, questCarryOf;  // a count to start the next step entered with (StartQuest, from the tracker); -1 = none
         int nextQuestLook;
-        bool questLookPrimed, questNearSaid, questHintSaid, questAtPortal;
+        bool questLookPrimed, questNearSaid, questHintSaid;
+        int questPortalSteps;               // the portal you went into just now ticks off this many steps when you land: 0, 1, or 2 (1.10)
+        int preyId;                         // the monster in sight that the marker stands on (the game's id for it); 0 = none
+        AcPos preyPos, preyArrow;           // where that monster is, and where the arrow over your head was last aimed
+        string preyName = "";
+        int nextPreyLook, preyFails;
+        bool preyLookPrimed, preySaid;
+        string preyError = "";              // the game can't be asked what it shows: the marker stays on the step's place
+        readonly List<Creature> preySeen = new List<Creature>();
+        /// <summary>1.11: the step's other monsters within reach of you, nearest first. Each gets a diamond of its own.</summary>
+        readonly List<Creature> preyMarks = new List<Creature>();
 
         /// <summary>Quests found by the last search, best first (the window lists them).</summary>
         public List<QuestHit> QuestResults = new List<QuestHit>();
@@ -98,6 +119,19 @@ namespace WaypointMarker
 
         public Quest Quest { get { return quest; } }
         public int QuestStepIndex { get { return questStep; } }
+        /// <summary>The monster in sight the marker stands on (the game's id for it); 0 = none. And why the game isn't asked, if it isn't.</summary>
+        internal int PreyId { get { return preyId; } }
+        internal string PreyError { get { return preyError; } }
+        /// <summary>The monsters that have a diamond of their own just now, nearest first (the game's ids for them).</summary>
+        internal int[] PreyMarks
+        {
+            get
+            {
+                int[] ids = new int[preyMarks.Count];
+                for (int i = 0; i < ids.Length; i++) ids[i] = preyMarks[i].Id;
+                return ids;
+            }
+        }
         public bool QuestFollowed { get { return quest != null && questOn; } }
 
         QuestTable Quests()
@@ -501,7 +535,9 @@ namespace WaypointMarker
             questLookPrimed = false;
             questNearSaid = false;
             questHintSaid = false;
-            questAtPortal = false;
+            questPortalSteps = 0;
+            preySaid = false;
+            RetryPrey();
 
             AcPos me; double heading;
             bool haveMe = game.TryGetPlayer(out me, out heading);
@@ -688,6 +724,593 @@ namespace WaypointMarker
             }
         }
 
+        // ------------------------------------------------------------------ a step's monsters in sight
+
+        /// <summary>Is a creature by this name one of the things a step is done at? Names compare without case.</summary>
+        public static bool Wanted(string name, string[] names)
+        {
+            if (string.IsNullOrEmpty(name) || names == null) return false;
+            for (int i = 0; i < names.Length; i++)
+                if (string.Equals(name, names[i], StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        /// <summary>The marker follows a step that has you kill something (a kill task, a boss, a monster to loot), with a place of its own.</summary>
+        bool PreyStep()
+        {
+            if (!Settings.Snap || preyError.Length > 0 || quest == null || !questOn || target == null) return false;
+            char k = quest.Steps[questStep].Kind;
+            return k == 'K' || k == 'L' || k == 'D';
+        }
+
+        void DropPrey()
+        {
+            preyId = 0;
+            preyMarks.Clear();
+        }
+
+        /// <summary>A setting changed or a step came up: ask the game again, right away.</summary>
+        void RetryPrey()
+        {
+            preyError = "";
+            preyFails = 0;
+            preyLookPrimed = false;
+        }
+
+        /// <summary>Close enough to count: in the space you're in, and within so many meters over the ground.</summary>
+        bool InReach(AcPos me, AcPos p, double meters)
+        {
+            return table.ZoneOf(me) == table.ZoneOf(p) && Geo.Distance2D(me, p) <= meters;
+        }
+
+        /// <summary>
+        /// 1.11: within reach of an attack: in the space you're in and no farther from you than the reach that is
+        /// set, up and down counted (an arrow has to fly it).
+        /// </summary>
+        bool Marked(AcPos me, AcPos p)
+        {
+            return table.ZoneOf(me) == table.ZoneOf(p) && Geo.Distance(me, p) <= Settings.Reach;
+        }
+
+        /// <summary>
+        /// A step that has you kill something: is one of its monsters in sight? Then the marker stands on the
+        /// nearest, and stays on that one until it is gone or another is clearly nearer. Asks the game what it
+        /// shows around you once a second, and where the marker's own monster is at every pass. Only reads.
+        /// False: the marker stands on the step's place, as ever.
+        /// </summary>
+        bool QuestPrey(AcPos me, int now)
+        {
+            if (!PreyStep())
+            {
+                DropPrey();
+                return false;
+            }
+            QuestStep s = quest.Steps[questStep];
+            try
+            {
+                // the one the marker is on: still there, still one of them, and where?
+                if (preyId != 0)
+                {
+                    AcPos p; string name;
+                    if (game.TryGetObject(preyId, out p, out name) && Wanted(name, s.Names) && InReach(me, p, PreyKeep)) preyPos = p;
+                    else
+                    {
+                        DropPrey();                 // killed, gone or left behind: look for the next one now
+                        preyLookPrimed = false;
+                    }
+                }
+                // 1.11: the others' diamonds follow them the same way. One that is gone, called something else or
+                // out of reach loses its diamond now; one that comes into reach gets its diamond at the next look.
+                for (int i = preyMarks.Count - 1; i >= 0; i--)
+                {
+                    Creature c = preyMarks[i];
+                    string name;
+                    if (game.TryGetObject(c.Id, out c.Pos, out name) && Wanted(name, s.Names) && Marked(me, c.Pos)) preyMarks[i] = c;
+                    else preyMarks.RemoveAt(i);
+                }
+                if (!preyLookPrimed || unchecked(now - nextPreyLook) >= 0)
+                {
+                    preyLookPrimed = true;
+                    nextPreyLook = unchecked(now + PreyLookMs);
+                    preySeen.Clear();
+                    if (!game.TryGetCreatures(s.Names, preySeen))
+                    {
+                        if (++preyFails >= PreyFailsMax) preyError = "the game didn't say which monsters it shows";
+                    }
+                    else
+                    {
+                        preyFails = 0;
+                        int best = -1;
+                        double bestAway = double.MaxValue;
+                        for (int i = 0; i < preySeen.Count; i++)
+                        {
+                            Creature c = preySeen[i];
+                            if (c.Id == 0 || !Wanted(c.Name, s.Names) || !InReach(me, c.Pos, PreyRange)) continue;
+                            double away = Geo.Distance(me, c.Pos);
+                            if (away < bestAway) { bestAway = away; best = i; }
+                        }
+                        if (best >= 0 && preySeen[best].Id != preyId)
+                        {
+                            double mine = preyId != 0 ? Geo.Distance(me, preyPos) : double.MaxValue;
+                            // don't hop between two that are about equally far: the other has to be clearly nearer
+                            if (preyId == 0 || (bestAway < mine * PreySwitch && mine - bestAway >= PreySwitchMeters))
+                            {
+                                Creature c = preySeen[best];
+                                preyId = c.Id;
+                                preyPos = c.Pos;
+                                preyName = c.Name ?? "";
+                                if (!preySaid)
+                                {
+                                    preySaid = true;
+                                    // (1.11: with what the others get, and the command that says how far out)
+                                    Out(preyName + " in sight: the marker goes on the nearest one"
+                                        + (Settings.Reach > 0 ? ", a diamond on every other one within " + Settings.Reach.ToString(CultureInfo.InvariantCulture)
+                                                                + " m (/wp reach)" : "")
+                                        + ". /wp snap off keeps the marker on the step's place.");
+                                }
+                            }
+                        }
+                        // 1.11: every other one of them within reach gets a diamond of its own, the nearest first
+                        preyMarks.Clear();
+                        for (int i = 0; i < preySeen.Count; i++)
+                        {
+                            Creature c = preySeen[i];
+                            if (c.Id != 0 && c.Id != preyId && Wanted(c.Name, s.Names) && Marked(me, c.Pos)) preyMarks.Add(c);
+                        }
+                        preyMarks.Sort(delegate(Creature a, Creature b)
+                        {
+                            int byDistance = Geo.Distance(me, a.Pos).CompareTo(Geo.Distance(me, b.Pos));
+                            return byDistance != 0 ? byDistance : a.Id.CompareTo(b.Id);
+                        });
+                        if (preyMarks.Count > MarkerFrame.MaxMarks) preyMarks.RemoveRange(MarkerFrame.MaxMarks, preyMarks.Count - MarkerFrame.MaxMarks);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                // whatever the game or Decal did there: the marker goes back to the step's place and stays
+                preyError = ex.GetType().Name + ": " + ex.Message;
+            }
+            return preyId != 0;
+        }
+
+        /// <summary>For /wp status: what the marker does about a step's monsters in sight.</summary>
+        string PreyStatus()
+        {
+            if (!Settings.Snap) return " Monsters in sight: not looked for (/wp snap on).";
+            if (preyError.Length > 0) return " Monsters in sight: not looked for after an error (" + preyError + "); /wp snap on tries again.";
+            if (preyId != 0)
+                return " The marker is on the nearest " + preyName + " in sight"
+                    + (preyMarks.Count > 0 ? "; " + preyMarks.Count.ToString(CultureInfo.InvariantCulture) + " more within "
+                                             + Settings.Reach.ToString(CultureInfo.InvariantCulture) + " m "
+                                             + (preyMarks.Count == 1 ? "has" : "have") + " a diamond" : "") + ".";
+            return "";
+        }
+
+        // ------------------------------------------------------------------ the NPCs around you (1.12)
+
+        /// <summary>A step of a quest that is done at an NPC: the talk a quest begins with, or a coming back.</summary>
+        internal struct NpcStep
+        {
+            public Quest Quest;
+            public int Step;
+            public QuestSpot Spot;
+            public bool Begins;
+        }
+
+        /// <summary>An NPC in sight with an icon of its own over it.</summary>
+        internal struct NpcMark
+        {
+            public int Id;                  // the game's id for it; 0 = this place is empty
+            public AcPos Pos;
+            public string Key;              // bang or question, as it comes or with _green or _gray after it
+            public string Name;
+            public double Away;
+        }
+
+        internal const int NpcLookMs = 1000;
+        /// <summary>How far around you NPCs get an icon: over the ground, in the space you're in.</summary>
+        internal const double NpcRange = 150.0;
+        /// <summary>An NPC the game shows is the table's NPC of that name when it stands this close to where the table has it.</summary>
+        internal const double NpcSpotNear = 8.0;
+        /// <summary>
+        /// A quest's level against yours: at 0.9 of your level or more it is a match (the ! as it comes), at 0.7 or
+        /// more it is somewhat below you (green), under that far below you (gray). What a level takes grows with
+        /// about its fourth power, so these are where a reward sized for the quest's level has shrunk to about a
+        /// sixth and a sixteenth of one of your levels.
+        /// </summary>
+        internal const double LevelNear = 0.90, LevelFar = 0.70;
+
+        Dictionary<string, List<NpcStep>> npcIndex;     // by name, lower case; made the first time it is needed
+        QuestTable npcIndexOf;
+        readonly NpcMark[] npcMarks = new NpcMark[MarkerFrame.MaxNpcs];
+        readonly List<Creature> npcSeen = new List<Creature>();
+        readonly List<PackItem> npcPack = new List<PackItem>();
+        readonly List<NpcMark> npcFound = new List<NpcMark>();
+        int nextNpcLook, npcFails, npcSeenCount;
+        bool npcLookPrimed, npcPackRead, npcPackKnown, npcSaid;
+        string npcError = "";               // the game can't be asked which NPCs it shows: no icons over them
+
+        /// <summary>The NPCs that have an icon just now, by their place in the frame (the game's id and the icon; 0 and "" = empty).</summary>
+        internal NpcMark[] NpcMarks { get { return npcMarks; } }
+        internal string NpcError { get { return npcError; } }
+
+        /// <summary>
+        /// The color of a quest's icon for a character of this level, as what comes after the icon's name: ""
+        /// (the icon as it comes, yellow) for a quest about your level, or above it, or with nothing on record to
+        /// go by; "_green" for one somewhat below you; "_gray" for one far below you. (A level that isn't known
+        /// counts as 0: everything is a match.)
+        /// </summary>
+        internal static string Tint(Quest q, int level)
+        {
+            int ql = q.Level;
+            if (ql <= 0 || ql >= level * LevelNear) return "";
+            return ql >= level * LevelFar ? "_green" : "_gray";
+        }
+
+        /// <summary>Which icon a quest's "!" is for a character of this level: bang, bang_green or bang_gray.</summary>
+        internal static string BangFor(Quest q, int level) { return "bang" + Tint(q, level); }
+
+        /// <summary>The same for its "?": the quest you hand something in for, or come back to (1.12).</summary>
+        internal static string QuestionFor(Quest q, int level) { return "question" + Tint(q, level); }
+
+        /// <summary>
+        /// Money is no errand: an NPC who takes trade notes or pyreals sells you something for them, and you always
+        /// carry some. No ? for those.
+        /// </summary>
+        internal static bool Money(string item)
+        {
+            return item.StartsWith("Trade Note", StringComparison.Ordinal) || item == "Pyreal" || item == "Pyreals";
+        }
+
+        /// <summary>The first step of a quest that asks something of you; -1 = none does.</summary>
+        static int FirstAsked(Quest q)
+        {
+            for (int i = 0; i < q.Steps.Length; i++)
+                if (Asked.IndexOf(q.Steps[i].Kind) >= 0) return i;
+            return -1;
+        }
+
+        /// <summary>
+        /// The NPCs of the quest table by name: where a quest begins (its first talk, when that is the talk that
+        /// hands it out), where an item is handed in, and where a kill task has you come back to.
+        /// </summary>
+        Dictionary<string, List<NpcStep>> NpcIndex(QuestTable t)
+        {
+            if (npcIndex == null || !ReferenceEquals(npcIndexOf, t))
+            {
+                npcIndex = BuildNpcIndex(t);
+                npcIndexOf = t;
+            }
+            return npcIndex;
+        }
+
+        internal static Dictionary<string, List<NpcStep>> BuildNpcIndex(QuestTable t)
+        {
+            Dictionary<string, List<NpcStep>> index = new Dictionary<string, List<NpcStep>>(StringComparer.Ordinal);
+            foreach (Quest q in t.All)
+            {
+                int first = FirstAsked(q);
+                for (int i = 0; i < q.Steps.Length; i++)
+                {
+                    QuestStep s = q.Steps[i];
+                    NpcStep n = new NpcStep();
+                    if (s.Kind == 'T' && i == first && LookOf(q, i) == StepLook.Bang) n.Begins = true;
+                    else if (s.Kind == 'G' && s.Item != 0 && !Money(s.ItemName)) n.Begins = false;
+                    else if (s.Kind == 'T' && i > 0 && q.Steps[i - 1].Kind == 'K') n.Begins = false;
+                    else continue;
+                    n.Quest = q;
+                    n.Step = i;
+                    foreach (QuestSpot sp in s.Spots)
+                    {
+                        if (!sp.HasZ || sp.Name.Length == 0) continue;
+                        string key = sp.Name.ToLowerInvariant();
+                        List<NpcStep> at;
+                        if (!index.TryGetValue(key, out at)) index[key] = at = new List<NpcStep>();
+                        n.Spot = sp;
+                        at.Add(n);
+                    }
+                }
+            }
+            return index;
+        }
+
+        /// <summary>
+        /// May you take this quest, as far as can be told? Your level is within what its NPC asks for, and what
+        /// it needs you to have (being a member of its society) is on your list of quest flags.
+        /// </summary>
+        bool NpcFits(Quest q, int level, QuestTies ties)
+        {
+            if (level > 0 && ((q.MinLevel > 0 && level < q.MinLevel) || (q.MaxLevel > 0 && level > q.MaxLevel))) return false;
+            if (ties == null) return true;
+            foreach (string need in ties.NeedsOf(q.Id))
+            {
+                QuestFlag g;
+                if (!trackByKey.TryGetValue(need, out g) || g.Solves < 1) return false;
+            }
+            return true;
+        }
+
+        /// <summary>Is one of the quest's own timers on your list still running, or used up for good?</summary>
+        bool NpcWaits(Quest q, long utc, QuestTies ties)
+        {
+            if (ties == null) return false;
+            foreach (string timer in ties.TimersOf(q.Id))
+            {
+                QuestFlag g;
+                if (trackByKey.TryGetValue(timer, out g) && (TrackRules.Spent(g) || TrackRules.Left(g, utc) > 0)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Is the quest handed out already? One of its kill counters is on your list.</summary>
+        bool NpcBegun(Quest q, QuestTies ties)
+        {
+            if (ties == null) return false;
+            foreach (string counter in ties.CountersOf(q.Id))
+                if (trackByKey.ContainsKey(counter)) return true;
+            return false;
+        }
+
+        /// <summary>Are the kills of the kill step before this step all counted? (The step's number, counted from 1, is the index of the one after it.)</summary>
+        bool NpcKillsDone(Quest q, int step, QuestTies ties)
+        {
+            if (ties == null) return false;
+            foreach (string counter in ties.CountersOf(q.Id))
+            {
+                QuestFlag g;
+                if (!trackByKey.TryGetValue(counter, out g) || !TrackRules.KillsDone(g)) continue;
+                foreach (QuestTie tie in ties.Of(counter, QuestTies.Kills))
+                    if (tie.Quest == q.Id && (tie.Step == 0 || tie.Step == step)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>How many of an item the pack that was just read holds: by its class id, or failing that by its name (as IGame.CountItem counts).</summary>
+        internal static int CountIn(List<PackItem> pack, int classId, string name)
+        {
+            int n = 0;
+            foreach (PackItem p in pack)
+            {
+                bool same = classId != 0 && p.ClassId == classId;
+                if (!same && !string.IsNullOrEmpty(name)) same = string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase);
+                if (same) n += p.Count > 0 ? p.Count : 1;
+            }
+            return n;
+        }
+
+        /// <summary>Do you carry what this hand-in step asks for? The pack is read once for a look, and only when a step asks.</summary>
+        bool NpcCarries(QuestStep s)
+        {
+            if (!npcPackRead)
+            {
+                npcPackRead = true;
+                npcPack.Clear();
+                npcPackKnown = game.TryGetPack(npcPack);
+            }
+            return npcPackKnown && CountIn(npcPack, s.Item, s.ItemName) >= s.Need;
+        }
+
+        /// <summary>The better of two icons for one NPC: any ? before any !, and of each the one as it comes before green before gray.</summary>
+        static int NpcRank(string key)
+        {
+            switch (key)
+            {
+                case "question": return 6;
+                case "question_green": return 5;
+                case "question_gray": return 4;
+                case "bang": return 3;
+                case "bang_green": return 2;
+                case "bang_gray": return 1;
+                default: return 0;
+            }
+        }
+
+        void ClearNpcs()
+        {
+            for (int i = 0; i < npcMarks.Length; i++) npcMarks[i] = new NpcMark();
+        }
+
+        /// <summary>Logged off: the next character is told once what the icons are, like this one was.</summary>
+        void NpcLogoff()
+        {
+            ClearNpcs();
+            RetryNpcs();
+            npcSaid = false;
+        }
+
+        /// <summary>A setting changed, or the world did: ask the game again, right away.</summary>
+        void RetryNpcs()
+        {
+            npcError = "";
+            npcFails = 0;
+            npcLookPrimed = false;
+        }
+
+        /// <summary>
+        /// Once a second: which of the NPCs the game shows around you have a quest you can take now (the !, in
+        /// the color of its level against yours), and which wait for something you have (the ?): an item in your
+        /// pack that they take, or a kill task whose kills are done. Only reads; nothing is selected or sent.
+        /// </summary>
+        void NpcThink(AcPos me, int now)
+        {
+            if (!Settings.Npcs || npcError.Length > 0)
+            {
+                ClearNpcs();
+                return;
+            }
+            if (npcLookPrimed && unchecked(now - nextNpcLook) < 0) return;
+            npcLookPrimed = true;
+            nextNpcLook = unchecked(now + NpcLookMs);
+            try { NpcLook(me); }
+            catch (Exception ex)
+            {
+                // whatever the game or Decal did there: no icons over NPCs until something changes (they go at the next pass)
+                npcError = ex.GetType().Name + ": " + ex.Message;
+            }
+        }
+
+        void NpcLook(AcPos me)
+        {
+            npcSeen.Clear();
+            if (!game.TryGetNpcs(npcSeen))
+            {
+                if (++npcFails >= PreyFailsMax) npcError = "the game didn't say which NPCs it shows";
+                return;                     // (one miss: what was there a second ago stays)
+            }
+            npcFails = 0;
+            npcSeenCount = npcSeen.Count;
+            npcPackRead = false;
+            // (the quest table is read the first time it is needed: here, that is the first time an NPC is in sight)
+            QuestTable t = npcSeen.Count > 0 ? Quests() : null;
+            if (t == null)
+            {
+                ClearNpcs();
+                return;
+            }
+            Dictionary<string, List<NpcStep>> index = NpcIndex(t);
+            QuestTies ties = Ties();
+            long utc = UtcClock();
+            int level = game.Level;
+
+            npcFound.Clear();
+            foreach (Creature c in npcSeen)
+            {
+                List<NpcStep> steps;
+                if (c.Id == 0 || string.IsNullOrEmpty(c.Name) || !InReach(me, c.Pos, NpcRange)) continue;
+                if (!index.TryGetValue(c.Name.ToLowerInvariant(), out steps)) continue;
+                string key = "";
+                foreach (NpcStep s in steps)
+                {
+                    // another NPC of that name stands somewhere else: this one is the table's when it stands where the table has it
+                    if (table.ZoneOf(c.Pos) != table.ZoneOf(s.Spot.Pos) || Geo.Distance(c.Pos, s.Spot.Pos) > NpcSpotNear) continue;
+                    if (!NpcFits(s.Quest, level, ties)) continue;
+                    QuestStep step = s.Quest.Steps[s.Step];
+                    string k;
+                    if (s.Begins)
+                    {
+                        if (NpcRank(key) >= NpcRank("bang") || NpcWaits(s.Quest, utc, ties) || NpcBegun(s.Quest, ties)) continue;
+                        // the quest you follow, past this talk already: it has been handed out, whatever the list says
+                        if (ReferenceEquals(quest, s.Quest) && questStep > s.Step) continue;
+                        k = BangFor(s.Quest, level);
+                    }
+                    else if (key == "question") continue;
+                    else if (step.Kind == 'G')
+                    {
+                        if (NpcWaits(s.Quest, utc, ties) || !NpcCarries(step)) continue;
+                        k = QuestionFor(s.Quest, level);
+                    }
+                    else
+                    {
+                        if (!NpcKillsDone(s.Quest, s.Step, ties)) continue;
+                        k = QuestionFor(s.Quest, level);
+                    }
+                    if (NpcRank(k) > NpcRank(key)) key = k;
+                }
+                if (key.Length == 0) continue;
+                NpcMark m = new NpcMark();
+                m.Id = c.Id;
+                m.Pos = c.Pos;
+                m.Key = key;
+                m.Name = c.Name;
+                m.Away = Geo.Distance(me, c.Pos);
+                npcFound.Add(m);
+            }
+            // more of them than there are places: the nearest
+            npcFound.Sort(delegate(NpcMark a, NpcMark b)
+            {
+                int byDistance = a.Away.CompareTo(b.Away);
+                return byDistance != 0 ? byDistance : a.Id.CompareTo(b.Id);
+            });
+            if (npcFound.Count > npcMarks.Length) npcFound.RemoveRange(npcMarks.Length, npcFound.Count - npcMarks.Length);
+            // One that still has something for you keeps its place, so its icon isn't made anew; one that has
+            // nothing any more makes room; a new one takes the first place that is free.
+            for (int i = 0; i < npcMarks.Length; i++)
+            {
+                if (npcMarks[i].Id == 0) continue;
+                int at = -1;
+                for (int j = 0; j < npcFound.Count; j++)
+                    if (npcFound[j].Id == npcMarks[i].Id) { at = j; break; }
+                if (at < 0) npcMarks[i] = new NpcMark();
+                else
+                {
+                    npcMarks[i] = npcFound[at];
+                    npcFound.RemoveAt(at);
+                }
+            }
+            foreach (NpcMark m in npcFound)
+                for (int i = 0; i < npcMarks.Length; i++)
+                    if (npcMarks[i].Id == 0) { npcMarks[i] = m; break; }
+            // the first icon since you logged in: say once what they are, and how to be rid of them
+            if (!npcSaid)
+                foreach (NpcMark m in npcMarks)
+                {
+                    if (m.Id == 0) continue;
+                    npcSaid = true;
+                    Out("NPCs around you: a ! over one with a quest you can take, a ? over one that waits for something you have. Green or gray: that quest is below your level. /wp npcs off turns these off."
+                        + (Tracker.Flags.Count > 0 ? "" : " Refresh on the Tracker tab tells it which quests you have done or are waiting on."));
+                    break;
+                }
+        }
+
+        /// <summary>For /wp status: the NPCs around you that have an icon, and why there may be none.</summary>
+        string NpcStatus()
+        {
+            if (!Settings.Npcs) return "NPCs around you: no icons (/wp npcs on).";
+            if (npcError.Length > 0) return "NPCs around you: not looked for after an error (" + npcError + "); /wp npcs on tries again.";
+            int bangs = 0, questions = 0;
+            foreach (NpcMark m in npcMarks)
+            {
+                if (m.Id == 0) continue;
+                if (m.Key.StartsWith("question", StringComparison.Ordinal)) questions++; else bangs++;
+            }
+            string list = Tracker.Flags.Count > 0 ? "" : " Your quest list hasn't been read yet (the Tracker tab's Refresh), so quests you have done or are waiting on can't be told apart from new ones.";
+            return "NPCs around you: " + npcSeenCount.ToString(CultureInfo.InvariantCulture) + ", " + bangs.ToString(CultureInfo.InvariantCulture)
+                + " with a quest for you (!), " + questions.ToString(CultureInfo.InvariantCulture) + " waiting for you (?)." + list;
+        }
+
+        // ------------------------------------------------------------------ what a step's marker looks like
+
+        /// <summary>What stands at a step's place, as far as its marker goes (1.11).</summary>
+        internal enum StepLook { Diamond, Bang, Question }
+
+        /// <summary>
+        /// 1.11: the marker says what stands there. The ! for an NPC who has a quest for you: the talk a quest
+        /// begins with. The ? for an NPC who is waiting for you to come back: a hand-in, or a talk later on.
+        /// A diamond and no icon for everything else: monsters and things (kill, loot, pick up, a chest, a shop,
+        /// a thing to use, a portal).
+        /// </summary>
+        internal static StepLook LookOf(Quest q, int step)
+        {
+            switch (q.Steps[step].Kind)
+            {
+                case 'T': return Begins(q, step) ? StepLook.Bang : StepLook.Question;
+                case 'G': return StepLook.Question;
+                default: return StepLook.Diamond;
+            }
+        }
+
+        /// <summary>The kinds of step that ask something of you: a talk, a hand-in, a kill, a thing to get, make or buy.</summary>
+        const string Asked = "TGKDLPCMB";
+
+        /// <summary>
+        /// Is this the talk that hands a quest out? The table words such a step "... to start". Otherwise it is
+        /// the first thing the quest asks of you: no talk, hand-in, kill or thing to get comes before it. Getting
+        /// there doesn't count (a portal, a door, something to be), unless the talk is all there is at the end of
+        /// the way: then the NPC is where the reward waits.
+        /// </summary>
+        static bool Begins(Quest q, int step)
+        {
+            if (q.Steps[step].Text.IndexOf(" to start", StringComparison.Ordinal) >= 0) return true;
+            bool way = false;
+            for (int i = 0; i < step; i++)
+            {
+                if (Asked.IndexOf(q.Steps[i].Kind) >= 0) return false;
+                if (q.Steps[i].Spots.Length > 0) way = true;
+            }
+            return !(way && step == q.Steps.Length - 1);
+        }
+
         /// <summary>The count on the marker's upper line.</summary>
         void Retitle(QuestStep s)
         {
@@ -705,12 +1328,11 @@ namespace WaypointMarker
             if (!questSpot.HasZ) return true;      // the middle of a spawn area: "they spawn around here" has said it
             QuestStep s = quest.Steps[questStep];
             string hint = "";
-            // nothing in chat or in the pack says that a thing was used, a monster with no words on record killed,
-            // or a chest opened for whatever is in it (1.7.1: the chests that have a timer of their own)
-            if (!questHintSaid && s.Say.Length == 0 && (s.Kind == 'U' || s.Kind == 'D' || (s.Kind == 'C' && s.Item == 0)))
+            if (!questHintSaid && NoSign(s))
             {
                 questHintSaid = true;
-                hint = " /wp quest next when that's done.";
+                hint = PortalAfter() != null ? " /wp quest next when that's done, or just go on through the next step's portal."
+                                             : " /wp quest next when that's done.";
             }
             Out("You're at " + target.Name + "." + hint);
             return true;
@@ -791,23 +1413,64 @@ namespace WaypointMarker
             return false;
         }
 
-        /// <summary>Going into portal space: was it the portal the step is about?</summary>
+        /// <summary>
+        /// Nothing in chat or in the pack says that this step is done: a thing was used, a monster with no words
+        /// on record killed, or a chest opened for whatever is in it (1.7.1: the chests that have a timer of
+        /// their own). It is ticked off by hand, or (1.10) by going through the portal of the step after it.
+        /// </summary>
+        static bool NoSign(QuestStep s)
+        {
+            return s.Say.Length == 0 && (s.Kind == 'U' || s.Kind == 'D' || (s.Kind == 'C' && s.Item == 0));
+        }
+
+        /// <summary>The step after the one you're at, when that one is a portal to go through; null otherwise.</summary>
+        QuestStep PortalAfter()
+        {
+            return questStep + 1 < quest.Steps.Length && quest.Steps[questStep + 1].Kind == 'E' ? quest.Steps[questStep + 1] : null;
+        }
+
+        /// <summary>Is the spot you went into portal space at a portal's place?</summary>
+        bool AtPortal(QuestSpot sp)
+        {
+            return table.GroupOf(enterMe) == table.GroupOf(sp.Pos) && Geo.Distance(enterMe, sp.Pos) <= QuestPortalNear;
+        }
+
+        /// <summary>
+        /// Going into portal space: was it the portal the step is about? Since 1.10 also: was it the portal of the
+        /// step after, when the step you're at has no sign of its own (kill the thing, and a portal appears)?
+        /// Then going through says that both are done.
+        /// </summary>
         void QuestPortalEnter()
         {
-            questAtPortal = false;
-            if (quest == null || !questOn || questSpot == null || !enterValid) return;
+            questPortalSteps = 0;
+            if (quest == null || !questOn || !enterValid) return;
             QuestStep s = quest.Steps[questStep];
-            if (s.Kind != 'E') return;
-            questAtPortal = table.GroupOf(enterMe) == table.GroupOf(questSpot.Pos) && Geo.Distance(enterMe, questSpot.Pos) <= QuestPortalNear;
+            if (s.Kind == 'E')
+            {
+                if (questSpot != null && AtPortal(questSpot)) questPortalSteps = 1;
+                return;
+            }
+            QuestStep after = NoSign(s) ? PortalAfter() : null;
+            if (after == null) return;
+            foreach (QuestSpot sp in after.Spots)
+                if (AtPortal(sp)) questPortalSteps = 2;
         }
 
         /// <summary>Out of portal space somewhere else.</summary>
         void QuestLanded()
         {
-            if (!questAtPortal) return;
-            questAtPortal = false;
-            if (quest == null || !questOn) return;
-            if (quest.Steps[questStep].Kind == 'E') Advance("");
+            int steps = questPortalSteps;
+            questPortalSteps = 0;
+            if (steps == 0 || quest == null || !questOn) return;
+            string why = "";
+            if (steps == 2)
+            {
+                // the step you were at goes with the portal's own
+                why = "Through the portal: steps " + (questStep + 1).ToString(CultureInfo.InvariantCulture) + " and "
+                    + (questStep + 2).ToString(CultureInfo.InvariantCulture) + " are done.";
+                questStep++;
+            }
+            Advance(why);
         }
 
         // ================================================================== remembering it
@@ -895,7 +1558,7 @@ namespace WaypointMarker
             QuestStep s = quest.Steps[questStep];
             return "Quest: " + quest.Name + ", step " + StepOf() + " (" + s.Text + Progress(s) + ")" + (questOn ? "" : ", on hold")
                 + (s.Say.Length > 0 ? "; waiting for \"" + s.Say.TrimStart('@') + "\" in chat" : s.WantsItem ? "; waiting for the item in your pack" : "")
-                + ". " + char.ToUpperInvariant(table[0]) + table.Substring(1) + ".";
+                + "." + PreyStatus() + " " + char.ToUpperInvariant(table[0]) + table.Substring(1) + ".";
         }
     }
 }

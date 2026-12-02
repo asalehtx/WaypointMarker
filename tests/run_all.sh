@@ -13,7 +13,17 @@
 #    RouteEngineTests.cs           the engine following a route, learning recalls and portals, the route commands,
 #                                  and the real table (Emily Yarow from Holtburg)
 #    QuestTests.cs                 the quest table and the engine walking a quest: finding one, what ticks a step
-#                                  off (chat, the pack, a portal), holding, dropping, relogs, and the real table
+#                                  off (chat, the pack, a portal), holding, dropping, relogs, and the real table;
+#                                  since 1.9 a step's monsters in sight: which one takes the marker, when another
+#                                  does, when none does, and a game that won't say what it shows; since 1.10 the
+#                                  portal after a step that has no sign of its own, and Dark Isle Flagging (the
+#                                  quest written down by hand) fact by fact and walked from Lanaith to Dark Isle;
+#                                  since 1.11 the diamonds on a kill step's other monsters within reach (which ones,
+#                                  where, how big, /wp reach) and what a step's marker looks like: the !, the ?,
+#                                  or a diamond alone, for every kind of step and over the whole real table;
+#                                  since 1.12 what a level takes, the level a quest is for, the color of its !,
+#                                  and the icons over the NPCs around you: who may take what, what is waited
+#                                  for, each NPC's own place, /wp npcs, a game that won't say
 #    WindowTests.cs                the window's sizes and text fitted to them; res/mainView.xml held to both
 #    TrackerTests.cs               the quest tracker: reading /myquests lines, the three tabs, search, timers, kill
 #                                  lines, Refresh (one /myquests per click, nothing with the switch off), the
@@ -27,15 +37,19 @@
 #                                  the game's chat, spell casts, deaths and the portals Decal shows, a quests session)
 #                                  and, since 1.6, the window itself: stand-in controls made from res/mainView.xml,
 #                                  with buttons pressed, boxes typed in, tabs opened and rows clicked; a tracker
-#                                  session from /myquests in chat to the three lists
+#                                  session from /myquests in chat to the three lists; since 1.11 the monsters'
+#                                  diamonds as Decal objects (made, put away, used again, stale, not to be made);
+#                                  since 1.12 the icons over NPCs from Decal's lists of NPCs, vendors and the pack
 # 4. check_plugin.py               the built DLL itself: runtime, references, every Decal / VVS / framework call it
 #                                  makes resolved in the real DLLs (Decal.Adapter 2.9.7.5 and 2.9.8.3), the short
 #                                  list of Decal's actions it may use (writing to chat, and /myquests typed for you),
-#                                  embedded files, the window layout, the icons, the place table
+#                                  embedded files, the window layout, the icons, the place table; and one version
+#                                  everywhere: the DLL's, src/Engine.cs's, and the newest entry of CHANGELOG.md
 #
 # 5. the place table            (only when the ACE world database is on this machine) rebuilt from the database
 #                                  with tools/build_places.py and compared byte for byte with the embedded one
-# 6. the quest table            the same for tools/build_quests.py and res/quests.tsv.gz (takes about two minutes),
+# 6. the quest table            the same for tools/build_quests.py (with tools/quests_by_hand.txt, whose reader the
+#                                  tool's selftest checks line by line) and res/quests.tsv.gz (takes about two minutes),
 #                                  and every quest flag of that database through the quest tracker's rules,
 #                                  with a count of how many of them the table ties to a quest
 #
@@ -80,6 +94,12 @@ mcs -nologo -warn:4 -nowarn:0219,0414 -r:System.Xml.dll -out:build/sim.exe \
   -resource:res/quests.tsv.gz,WaypointMarker.quests.tsv.gz \
   -resource:res/bang.png,WaypointMarker.bang.png \
   -resource:res/question.png,WaypointMarker.question.png \
+  -resource:res/bang_green.png,WaypointMarker.bang_green.png \
+  -resource:res/bang_gray.png,WaypointMarker.bang_gray.png \
+  -resource:res/question_green.png,WaypointMarker.question_green.png \
+  -resource:res/question_gray.png,WaypointMarker.question_gray.png \
+  -resource:res/diamond_green.png,WaypointMarker.diamond_green.png \
+  -resource:res/diamond_gray.png,WaypointMarker.diamond_gray.png \
   -resource:res/diamond.png,WaypointMarker.diamond.png \
   -resource:res/mainView.xml,WaypointMarker.mainView.xml \
   $ENGINE src/DecalDrawer.cs src/PluginCore.cs src/MainView.cs src/VirindiViews/Wrapper.cs tests/FakeDecal.cs tests/FakeViews.cs tests/DecalSim.cs

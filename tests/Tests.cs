@@ -55,10 +55,106 @@ sealed class FakeGame : IGame
     public int Level { get { if (WhoThrows) throw new InvalidOperationException("no level"); return MyLevel; } }
     public double RunSkill { get { if (WhoThrows) throw new InvalidOperationException("no skills"); return Run; } }
     public bool KnowsSpell(int spellId) { if (WhoThrows) throw new InvalidOperationException("no spellbook"); return Spellbook.Contains(spellId); }
+    public bool ObjectLookThrows;
     public bool TryGetObject(int id, out AcPos pos, out string name)
     {
+        if (ObjectLookThrows) throw new InvalidOperationException("no such thing");
         name = ObjectName.ContainsKey(id) ? ObjectName[id] : "";
         return ObjectPos.TryGetValue(id, out pos);
+    }
+
+    /// <summary>The monsters the game shows around you: ids of things in ObjectPos and ObjectName.</summary>
+    public readonly List<int> Monsters = new List<int>();
+    public bool CreatureLookThrows, CreatureLookFails;
+    /// <summary>Hands over every monster, asked for or not: the engine has to tell them apart itself.</summary>
+    public bool CreaturesUnfiltered;
+    public int CreatureLooks;
+    public bool TryGetCreatures(string[] names, List<Creature> into)
+    {
+        CreatureLooks++;
+        if (CreatureLookThrows) throw new InvalidOperationException("the world went away");
+        if (CreatureLookFails) return false;
+        foreach (int id in Monsters)
+        {
+            string name = ObjectName.ContainsKey(id) ? ObjectName[id] : "";
+            AcPos pos;
+            if ((!CreaturesUnfiltered && !Engine.Wanted(name, names)) || !ObjectPos.TryGetValue(id, out pos)) continue;
+            Creature c = new Creature();
+            c.Id = id;
+            c.Name = name;
+            c.Pos = pos;
+            into.Add(c);
+        }
+        return true;
+    }
+    /// <summary>Puts a monster in the world the game shows, or moves it.</summary>
+    public void Monster(int id, string name, AcPos pos)
+    {
+        if (!Monsters.Contains(id)) Monsters.Add(id);
+        ObjectName[id] = name;
+        ObjectPos[id] = pos;
+    }
+    /// <summary>A monster dies or goes out of sight: the game has nothing by that id any more.</summary>
+    public void Gone(int id)
+    {
+        Monsters.Remove(id);
+        ObjectName.Remove(id);
+        ObjectPos.Remove(id);
+    }
+
+    /// <summary>The NPCs the game shows around you (1.12): ids of things in ObjectPos and ObjectName.</summary>
+    public readonly List<int> Npcs = new List<int>();
+    public bool NpcLookThrows, NpcLookFails, PackReadFails;
+    public int NpcLooks, PackReads;
+    public bool TryGetNpcs(List<Creature> into)
+    {
+        NpcLooks++;
+        if (NpcLookThrows) throw new InvalidOperationException("the world went away");
+        if (NpcLookFails) return false;
+        foreach (int id in Npcs)
+        {
+            AcPos pos;
+            if (!ObjectPos.TryGetValue(id, out pos)) continue;
+            Creature c = new Creature();
+            c.Id = id;
+            c.Name = ObjectName.ContainsKey(id) ? ObjectName[id] : "";
+            c.Pos = pos;
+            into.Add(c);
+        }
+        return true;
+    }
+    /// <summary>Puts an NPC in the world the game shows, or moves it.</summary>
+    public void Npc(int id, string name, AcPos pos)
+    {
+        if (!Npcs.Contains(id)) Npcs.Add(id);
+        ObjectName[id] = name;
+        ObjectPos[id] = pos;
+    }
+    public void NpcGone(int id)
+    {
+        Npcs.Remove(id);
+        ObjectName.Remove(id);
+        ObjectPos.Remove(id);
+    }
+    /// <summary>The pack in one read (1.12): every thing in it, by class id or by name.</summary>
+    public bool TryGetPack(List<PackItem> into)
+    {
+        PackReads++;
+        if (PackThrows) throw new InvalidOperationException("no inventory");
+        if (PackReadFails) return false;
+        foreach (KeyValuePair<int, int> kv in Pack)
+        {
+            PackItem item = new PackItem();
+            item.ClassId = kv.Key; item.Name = ""; item.Count = kv.Value;
+            into.Add(item);
+        }
+        foreach (KeyValuePair<string, int> kv in PackByName)
+        {
+            PackItem item = new PackItem();
+            item.ClassId = 0; item.Name = kv.Key; item.Count = kv.Value;
+            into.Add(item);
+        }
+        return true;
     }
 
     /// <summary>What is in your packs: class id -> how many. And by name, for things without a known id.</summary>
@@ -134,6 +230,10 @@ sealed class FakeDrawer : IDrawer
         c.IconKey = f.IconKey; c.Text = f.Text; c.Title = f.Title;
         c.Pointer = f.Pointer; c.PointerLat = f.PointerLat; c.PointerLng = f.PointerLng; c.PointerAlt = f.PointerAlt;
         c.PointerSerial = f.PointerSerial;
+        c.DiamondKey = f.DiamondKey;
+        c.MarkCount = f.MarkCount;
+        for (int i = 0; i < f.MarkCount; i++) { c.Marks[i] = f.Marks[i]; c.MarkSizes[i] = f.MarkSizes[i]; }
+        for (int i = 0; i < MarkerFrame.MaxNpcs; i++) { c.Npcs[i] = f.Npcs[i]; c.NpcSizes[i] = f.NpcSizes[i]; c.NpcKeys[i] = f.NpcKeys[i] ?? ""; }
         return c;
     }
 }
@@ -265,6 +365,12 @@ public static partial class Tests
             QuestTableTests();
             QuestFollowTests();
             QuestChestTests();
+            QuestPreyTests();
+            QuestPortalAfterTests();
+            QuestLookTests();
+            QuestMarksTests();
+            LevelTests();
+            QuestNpcTests();
             WindowLongStepTests();
             QuestRouteTests();
             RealQuestTests(args.Length > 1 ? args[1] : "res/quests.tsv.gz");
@@ -2026,7 +2132,7 @@ public static partial class Tests
         g.Me = new AcPos(0xBB9D0019, 100, 100, 60);
 
         e.Command("");
-        Check("help", g.Said("WaypointMarker " + Engine.Version + ". ") && g.Count("/wp") >= 5 && !g.Said("contract16") && !g.Said("2d") && g.Said("label|shadow|camera|pin on|off"));
+        Check("help", g.Said("WaypointMarker " + Engine.Version + ". ") && g.Count("/wp") >= 5 && !g.Said("contract16") && !g.Said("2d") && g.Said("label|shadow|camera|pin|snap|npcs on|off"));
 
         g.Chat.Clear();
         e.Command("0xBC9E0100 9.52 108.19 70.0 Emily Yarow");
@@ -2159,7 +2265,7 @@ public static partial class Tests
         Check("status: version and table", g.Chat[0].StartsWith("[WP] WaypointMarker " + Engine.Version + ". ") && g.Chat[0].Contains("places") && g.Chat[0].Contains("ACE-World-16PY"), g.Chat[0]);
         Check("status: waypoint with its position", g.Said("Waypoint: Emily Yarow (Augmentation Trainer), 0xBC9E0100 9.52 108.19 70"), g.Chat.Count > 1 ? g.Chat[1] : "");
         Check("status: state", g.Said("State: marker on the target."));
-        Check("status: marker settings", g.Said("Marker: icon bang, diamond on, arrow on, label on, size 100%, range 60 m, meters."));
+        Check("status: marker settings", g.Said("Marker: icon bang, diamond on, arrow on, label on, size 100%, range 60 m, reach 75 m, meters."));
         Check("status: drawer lines", g.Said("[WP] 3D objects: fake.") && g.Said("[WP] Icon files: fake."));
     }
 

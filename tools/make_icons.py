@@ -2,7 +2,7 @@
 # WaypointMarker - Copyright (C) 2026 asalehtx
 # SPDX-License-Identifier: AGPL-3.0-only (see LICENSE)
 """Draws WaypointMarker's pictures: a gold "!", a gold "?" and a gold diamond, each with a dark outline,
-128x128 PNG with transparency.
+128x128 PNG with transparency. Since 1.12 also all three in green and in gray, for quests below your level.
 
 usage: make_icons.py <output dir>
 Original artwork, drawn from plain shapes and a free font (DejaVu / Liberation). Needs Pillow.
@@ -16,14 +16,17 @@ OUT = 128
 TOP = (255, 232, 110)
 BOTTOM = (245, 160, 0)
 EDGE = (52, 30, 0)
+GOLD = (TOP, BOTTOM, EDGE)
+GREEN = ((176, 246, 132), (38, 164, 44), (6, 44, 10))       # a quest somewhat below your level
+GRAY = ((232, 232, 228), (136, 136, 132), (30, 30, 28))     # a quest far below it
 
 
-def gradient():
+def gradient(top=TOP, bottom=BOTTOM):
     g = Image.new("RGB", (S, S))
     px = g.load()
     for y in range(S):
         t = y / float(S - 1)
-        c = tuple(int(TOP[i] + (BOTTOM[i] - TOP[i]) * t) for i in range(3))
+        c = tuple(int(top[i] + (bottom[i] - top[i]) * t) for i in range(3))
         for x in range(S):
             px[x, y] = c
     return g
@@ -73,15 +76,16 @@ def diamond_mask():
     return m.filter(ImageFilter.GaussianBlur(4)).point(lambda v: 255 if v > 127 else 0)   # take the needle points off
 
 
-def render(mask):
+def render(mask, colors=GOLD):
+    top, bottom, edge = colors
     outline = mask.filter(ImageFilter.MaxFilter(31))                 # the dark edge, 15 px all round at 512
     halo = outline.filter(ImageFilter.MaxFilter(21)).filter(ImageFilter.GaussianBlur(14))
 
     img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     black = Image.new("RGBA", (S, S), (0, 0, 0, 255))
     img.paste(black, (0, 0), halo.point(lambda v: int(v * 0.45)))    # soft shadow so it reads against a bright sky
-    img.paste(Image.new("RGBA", (S, S), EDGE + (255,)), (0, 0), outline)
-    img.paste(gradient().convert("RGBA"), (0, 0), mask)
+    img.paste(Image.new("RGBA", (S, S), edge + (255,)), (0, 0), outline)
+    img.paste(gradient(top, bottom).convert("RGBA"), (0, 0), mask)
 
     # a soft highlight down the left side
     shifted = ImageChops.offset(mask, 14, 10)
@@ -96,9 +100,15 @@ def main():
     render(bang_mask()).save(os.path.join(out, "bang.png"), optimize=True)
     render(question_mask()).save(os.path.join(out, "question.png"), optimize=True)
     render(diamond_mask()).save(os.path.join(out, "diamond.png"), optimize=True)
+    render(bang_mask(), GREEN).save(os.path.join(out, "bang_green.png"), optimize=True)
+    render(bang_mask(), GRAY).save(os.path.join(out, "bang_gray.png"), optimize=True)
+    render(question_mask(), GREEN).save(os.path.join(out, "question_green.png"), optimize=True)
+    render(question_mask(), GRAY).save(os.path.join(out, "question_gray.png"), optimize=True)
+    render(diamond_mask(), GREEN).save(os.path.join(out, "diamond_green.png"), optimize=True)
+    render(diamond_mask(), GRAY).save(os.path.join(out, "diamond_gray.png"), optimize=True)
     # a preview on sky, on sand and on dark, to judge contrast by eye
     sky, sand, dark = (204, 199, 215), (153, 113, 77), (40, 44, 36)
-    tiles = [(n, bg) for bg in (sky, sand, dark) for n in ("bang", "question", "diamond")]
+    tiles = [(n, bg) for bg in (sky, sand, dark) for n in ("bang", "bang_green", "bang_gray", "question", "question_green", "question_gray", "diamond", "diamond_green", "diamond_gray")]
     prev = Image.new("RGBA", (OUT * len(tiles), OUT), (0, 0, 0, 255))
     for i, (name, bg) in enumerate(tiles):
         tile = Image.new("RGBA", (OUT, OUT), bg + (255,))

@@ -12,7 +12,7 @@ namespace WaypointMarker
 {
     public sealed partial class Engine
     {
-        public const string Version = "1.8";
+        public const string Version = "1.12";
         public const int LinkId = 5721424;        // our own clickable chat links
         public const int CoordLinkId = 110011;    // the id GoArrow and UtilityBelt put on coordinates in chat
 
@@ -26,6 +26,7 @@ namespace WaypointMarker
         // (the ! inside it 0.76 s), a cube's edge about s, 3D text has capitals about 0.7 s tall and is centered on
         // its spot. The game's default view puts one meter at 60 m on about 18 px of a 1080 px tall screen.
         internal const double IconPerMeter = 0.0557;        // the quest icon: the ! comes to about 45 px
+        internal const double NpcIconPerMeter = 0.0446;     // 1.12: the icon over an NPC around you, a little smaller than the marker's own
         internal const double DiamondPerMeter = 0.0223;     // the small diamond under the icon
         internal const double LoneDiamondPerMeter = 0.0429; // the diamond when the icon is off
         internal const double TextPerMeter = 0.0257;        // capitals about 20 px tall
@@ -116,7 +117,7 @@ namespace WaypointMarker
             new string[] { " is going to the PK", "other" },             // the arenas: somewhere, but nowhere to plan with
         };
 
-        enum Mode { None, Direct, Entrance, NoWayIn, OtherDungeon, InsideIt, Route }
+        enum Mode { None, Direct, Entrance, NoWayIn, OtherDungeon, InsideIt, Route, Prey }
 
         static readonly Regex LocRe = new Regex(
             @"(?:0x)?(?<cell>[0-9A-Fa-f]{8})\s*\[?\s*(?<x>-?\d+(?:\.\d+)?)[\s,]+(?<y>-?\d+(?:\.\d+)?)[\s,]+(?<z>-?\d+(?:\.\d+)?)\s*\]?(?<rest>.*)$");
@@ -133,13 +134,21 @@ namespace WaypointMarker
         Place target;
         Mode mode = Mode.None;
         Entrance entrance;
+        Mode preyFrom = Mode.None;          // what the marker was doing before a monster in sight took it
         bool inPortal, arrived, drawn, drawBroken, testShown;
         bool labelNear;                     // you're close enough that the label is put away
         // what the ten-times-a-second pass decided; the every-frame pass draws from it
-        bool live;                          // there is a marker to draw
+        bool live;                          // there is something to draw: the marker, or icons over NPCs around you
+        bool liveMain;                      // 1.12: the marker itself is part of it
+        readonly AcPos[] liveNpcs = new AcPos[MarkerFrame.MaxNpcs];     // 1.12: where the NPCs' icons go, each in its place
+        readonly string[] liveNpcKeys = new string[MarkerFrame.MaxNpcs];    // which icon; "" or null = that place is empty
         AcPos liveMe, liveSpot;
         double liveHeading;
         string liveTitle = "", liveLabel = "";
+        string liveIcon = "";               // 1.11: the icon over the marker: bang, question or contract; "" = none, a diamond alone
+        string liveTint = "";               // 1.12: the color of the marker's diamonds: "" as they come, "_green" or "_gray" by the level of the quest you follow
+        readonly AcPos[] liveMarks = new AcPos[MarkerFrame.MaxMarks];   // 1.11: where the other diamonds go
+        int liveMarkCount;
         bool camLive;                       // the last frame was laid out from the game's camera
         double camAway, camDown, camFov;    // the camera as last read: meters from you, degrees down, field of view
         string camWhy = "";                 // why the last read didn't count
@@ -197,6 +206,8 @@ namespace WaypointMarker
         }
 
         public PlaceTable Table { get { return table; } }
+        /// <summary>How often the routes' map of the world has been worked out (for the tests).</summary>
+        internal int PlansMade { get { return planner.Plans; } }
         public Place Target { get { return target; } }
         public bool HasTarget { get { return target != null; } }
 
@@ -300,10 +311,13 @@ namespace WaypointMarker
                 case "camera":
                 case "pin":
                 case "click":
+                case "snap":
+                case "npcs":
                     if (Toggle(low, rest.ToLowerInvariant())) return;
                     break;
                 case "size":
                 case "range":
+                case "reach":
                     if (SetNumber(low, rest)) return;
                     break;
                 case "test":
@@ -363,7 +377,7 @@ namespace WaypointMarker
             Out("Far targets get the fast way, step by step: /wp route shows it again. /wp route on|off|skip|unskip | /wp recalls | /wp portals");
             Out("/wp quest <text> finds a quest and walks you through it: /wp quest next | back | steps | where | clear");
             Out("/wp tracker: your quest timers, kill counts and one-time quests, read from /myquests. /wp tracker <text> | refresh | help");
-            Out("/wp icon bang|question|contract|off | /wp diamond|arrow|label|shadow|camera|pin on|off | /wp size 50-300 | /wp range 20-200 | /wp yards | /wp meters");
+            Out("/wp icon bang|question|contract|off | /wp diamond|arrow|label|shadow|camera|pin|snap|npcs on|off | /wp size 50-300 | /wp range 20-200 | /wp reach 0-300 | /wp yards | /wp meters");
             Out("/wp test puts a row of samples in front of you. /wp status shows what's going on.");
         }
 
@@ -628,8 +642,22 @@ namespace WaypointMarker
                 case "camera": Settings.Camera = on; break;
                 case "pin": Settings.Pin = on; break;
                 case "click": Settings.ClickCoords = on; break;
+                case "snap": Settings.Snap = on; break;
+                case "npcs": Settings.Npcs = on; break;
             }
             Touch();
+            if (what == "npcs")
+            {
+                Out(on ? "NPCs around you: a ! over each one that has a quest you can take, a ? over each one that waits for something you have. Green or gray: that quest is below your level."
+                       : "No icons over the NPCs around you.");
+                return true;
+            }
+            if (what == "snap")
+            {
+                Out(on ? "A step that has you kill something: when one of them is in sight, the marker goes on the nearest."
+                       : "The marker stays on a step's place, also when one of its monsters is in sight.");
+                return true;
+            }
             if (what == "camera")
             {
                 Out(on ? "Going by the game's camera: the marker keeps its size on screen and stands flat to it."
@@ -652,10 +680,13 @@ namespace WaypointMarker
         {
             int n;
             if (!int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) return false;
-            if (what == "size") Settings.SizePercent = n; else Settings.MaxRange = n;
+            if (what == "size") Settings.SizePercent = n; else if (what == "reach") Settings.Reach = n; else Settings.MaxRange = n;
             Settings.Clamp();
             Touch();
             if (what == "size") Out("Marker size " + Settings.SizePercent + "%.");
+            else if (what == "reach")
+                Out(Settings.Reach > 0 ? "A step that has you kill something: every one of them within " + Settings.Reach + " m of you gets a diamond."
+                                       : "A step that has you kill something: only the nearest one in sight is marked.");
             else Out("Far targets are drawn " + Settings.MaxRange + " m out.");
             return true;
         }
@@ -671,6 +702,8 @@ namespace WaypointMarker
             tickPrimed = false;
             forcePlan = true;            // the routes may just have been switched on or off
             RetryRoutes();
+            RetryPrey();
+            RetryNpcs();
             RaiseChanged();
         }
 
@@ -837,6 +870,8 @@ namespace WaypointMarker
         {
             inPortal = true;
             SafeClear();
+            ClearNpcs();                 // the NPCs around you are behind you now: a fresh look where you land
+            RetryNpcs();
             // Where you were, what sent you and which portal stood there: with where you come out, that says
             // where a recall lands or a portal leads.
             enterValid = haveLast;
@@ -877,6 +912,7 @@ namespace WaypointMarker
         {
             TrackLogoff();
             SafeClear();
+            NpcLogoff();
             haveMe = false;
             inPortal = false;
             haveLast = enterValid = landed = jumped = false;
@@ -946,16 +982,21 @@ namespace WaypointMarker
             }
 
             QuestThink(me, now);
+            NpcThink(me, now);
             if (target == null)
             {
-                if (drawn) SafeClear();
+                if (!DrawNpcs(me, heading, now) && drawn) SafeClear();
                 return;
             }
 
             int mine = table.GroupOf(me);
+            // A step that has you kill something, and one of them is in sight: the marker stands on that one.
+            // Nothing is worked out for it, and a way that was being shown waits until none is in sight any more.
+            bool prey = QuestPrey(me, now);
             // A far target: is there a faster way than running? Then the marker stands on its next step.
             RouteStep step = null;
-            if (Settings.Routes && routeError.Length == 0)
+            if (prey) { }
+            else if (Settings.Routes && routeError.Length == 0)
             {
                 try { step = FollowRoute(me, now); }
                 catch (Exception ex)
@@ -977,7 +1018,8 @@ namespace WaypointMarker
 
             Mode newMode;
             Entrance ent = null;
-            if (step != null) newMode = Mode.Route;
+            if (prey) newMode = Mode.Prey;
+            else if (step != null) newMode = Mode.Route;
             else if (target.Kind == PlaceKind.Dungeon)
             {
                 if (mine == target.Group) newMode = Mode.InsideIt;
@@ -997,8 +1039,12 @@ namespace WaypointMarker
                 || (newMode == Mode.Route && !ReferenceEquals(step, shownStep)))
             {
                 bool first = mode == Mode.None;
+                // A monster in sight takes the marker (QuestPrey says so itself). When it gives the marker back,
+                // things are as they were before it: nothing to say again about the way in, or the lack of one.
+                if (newMode == Mode.Prey) preyFrom = mode;
+                bool back = mode == Mode.Prey && (newMode == Mode.Direct || newMode == preyFrom);
                 // a route says for itself what comes next, its last leg included
-                if (newMode != Mode.Route && !(mode == Mode.Route && newMode == Mode.Direct)) Announce(newMode, ent, first, mine);
+                if (newMode != Mode.Route && !(mode == Mode.Route && newMode == Mode.Direct) && !back) Announce(newMode, ent, first, mine);
                 mode = newMode;
                 entrance = ent;
                 shownStep = step;
@@ -1050,7 +1096,7 @@ namespace WaypointMarker
                 spotDist = dist;
                 title = target.Title.Length > 0 ? target.Title : Short(target.Name, 28);
                 label = Geo.FormatDistance(dist, Settings.Yards);
-                if (HeightMatters(target, dist, dz))
+                if (HeightMatters(dist, dz))               // (a spot with no height on record stands at yours: nothing to note)
                     label += "  (" + Geo.FormatDistance(Math.Abs(dz), Settings.Yards) + (dz > 0 ? " up)" : " down)");
 
                 if (dist <= ArriveMeters && !arrived)
@@ -1059,6 +1105,18 @@ namespace WaypointMarker
                     if (!QuestArrived()) Out("You're at " + target.Name + ".");
                 }
                 else if (dist > ArriveMeters * 4) arrived = false;
+            }
+            else if (mode == Mode.Prey)
+            {
+                spot = preyPos;
+                double dist = Geo.Distance(me, spot), dz = spot.Z - me.Z;
+                spotDist = dist;
+                title = target.Title.Length > 0 ? target.Title : Short(target.Name, 28);
+                label = Geo.FormatDistance(dist, Settings.Yards);
+                if (HeightMatters(dist, dz))
+                    label += "  (" + Geo.FormatDistance(Math.Abs(dz), Settings.Yards) + (dz > 0 ? " up)" : " down)");
+                // the arrow over your head is aimed at a spot: when the monster has moved on, it is aimed again
+                if (!SameSpot(preyArrow, spot, PreyArrowMeters)) { preyArrow = spot; pointerSerial++; }
             }
             else if (mode == Mode.Entrance)
             {
@@ -1072,7 +1130,7 @@ namespace WaypointMarker
             else
             {
                 UpdateLines(true, me);
-                if (drawn) SafeClear();
+                if (!DrawNpcs(me, heading, now) && drawn) SafeClear();
                 return;
             }
 
@@ -1083,7 +1141,31 @@ namespace WaypointMarker
             else if (spotDist <= LabelHide) labelNear = true;
             else if (spotDist >= LabelShow) labelNear = false;
 
+            // 1.11: while you follow a quest, the icon says who stands under the marker: the ! over the NPC who has
+            // the quest for you, the ? over the NPC who waits for you to come back. Everything else is a thing or a
+            // place and gets a diamond with no icon: monsters, items, chests, portals, and what the marker stands on
+            // along the way (a step of the fast way, the way into a dungeon). A mark of your own keeps the icon you chose.
+            liveIcon = Settings.Icon;
+            liveTint = "";
+            if (quest != null && questOn)
+            {
+                // (1.12: the diamonds of the quest you follow have its color too, wherever the marker stands for it)
+                liveTint = Tint(quest, game.Level);
+                StepLook look = mode == Mode.Direct ? LookOf(quest, questStep) : StepLook.Diamond;
+                // (1.12: the ! and the ? in the color of the quest's level against yours)
+                liveIcon = look == StepLook.Bang ? BangFor(quest, game.Level) : look == StepLook.Question ? QuestionFor(quest, game.Level) : "";
+            }
+            // ...and with the marker on one of a step's monsters, the others within reach get a diamond each
+            liveMarkCount = 0;
+            if (mode == Mode.Prey)
+                foreach (Creature c in preyMarks) liveMarks[liveMarkCount++] = c.Pos;
+
+            // 1.12: the NPCs around you that have something for you keep their icons. Not the one the marker
+            // itself stands on with an icon of its own: one icon over a head is enough.
+            FillNpcs(liveIcon.Length > 0 && Settings.ShowIcon && !self, spot);
+
             live = true;
+            liveMain = true;
             liveMe = me;
             liveHeading = heading;
             liveSpot = spot;
@@ -1093,10 +1175,45 @@ namespace WaypointMarker
             Draw(now);
         }
 
-        /// <summary>How far up or down the target is only helps once you're near it: 13.7 km out, "23 m down" is noise.</summary>
-        static bool HeightMatters(Place target, double dist, double dz)
+        /// <summary>
+        /// Hands the NPCs' icons of the last look on to the drawing, each in its place. An NPC the marker stands
+        /// on with its own icon is left out. True when there is at least one.
+        /// </summary>
+        bool FillNpcs(bool marked, AcPos spot)
         {
-            return target.HasZ && Math.Abs(dz) >= 3.0 && dist <= HeightNoteWithin;
+            bool any = false;
+            for (int i = 0; i < npcMarks.Length; i++)
+            {
+                NpcMark m = npcMarks[i];
+                bool show = m.Id != 0 && !(marked && table.ZoneOf(m.Pos) == table.ZoneOf(spot) && Geo.Distance(m.Pos, spot) <= NpcSpotNear);
+                liveNpcKeys[i] = show ? m.Key : "";
+                if (!show) continue;
+                liveNpcs[i] = m.Pos;
+                any = true;
+            }
+            return any;
+        }
+
+        /// <summary>
+        /// No marker of its own just now (nothing marked, or a target with no marker): the icons over the NPCs
+        /// around you show all the same. False when there are none, and nothing is drawn.
+        /// </summary>
+        bool DrawNpcs(AcPos me, double heading, int now)
+        {
+            if (drawBroken || !FillNpcs(false, me)) return false;
+            live = true;
+            liveMain = false;
+            liveMe = me;
+            liveHeading = heading;
+            liveSelf = false;
+            Draw(now);
+            return true;
+        }
+
+        /// <summary>How far up or down the target is only helps once you're near it: 13.7 km out, "23 m down" is noise.</summary>
+        static bool HeightMatters(double dist, double dz)
+        {
+            return Math.Abs(dz) >= 3.0 && dist <= HeightNoteWithin;
         }
 
         /// <summary>The marker's foot and the three directions it is laid out along.</summary>
@@ -1232,7 +1349,7 @@ namespace WaypointMarker
                 spot = me;
             }
             double pct = Settings.SizePercent / 100.0;
-            bool icon = Settings.ShowIcon, diamond = Settings.ShowDiamond || !icon;
+            bool icon = Settings.ShowIcon && liveIcon.Length > 0, diamond = Settings.ShowDiamond || !icon;
 
             // The view: where the eye is, and which way is right, up and into the screen.
             CameraPose cam = default(CameraPose);
@@ -1249,6 +1366,27 @@ namespace WaypointMarker
             }
             else { eyeX = me.GlobalX; eyeY = me.GlobalY; eyeZ = me.Z + EyeHeight; }
             v.EyeX = eyeX; v.EyeY = eyeY; v.EyeZ = eyeZ;
+
+            if (!liveMain)
+            {
+                // 1.12: no marker of its own just now, only the icons over the NPCs around you
+                if (!v.Flat) { v.Ux = 0; v.Uy = 0; v.Uz = 1; }
+                frame.Visible = false;
+                frame.Flat = v.Flat;
+                frame.Pinned = false;
+                frame.IconKey = "";
+                frame.DiamondSize = 0;
+                frame.IconSize = 0;
+                frame.TextSize = 0;
+                frame.Text = "";
+                frame.Title = "";
+                frame.Edge = false;
+                frame.MarkCount = 0;
+                frame.Pointer = false;
+                LayNpcs(v, eyeX, eyeY, eyeZ, pct);
+                Hand();
+                return;
+            }
 
             double range = Geo.Place(eyeX, eyeY, eyeZ, spot, Hover, Settings.MaxRange, FarLift, out v.X, out v.Y, out v.Z);
 
@@ -1295,7 +1433,8 @@ namespace WaypointMarker
             frame.Visible = true;
             frame.Flat = v.Flat;
             frame.Pinned = pinned;
-            frame.IconKey = Settings.Icon;
+            frame.IconKey = icon ? liveIcon : "";
+            frame.DiamondKey = "diamond" + liveTint;
 
             frame.Diamond = v.At(0, 0, 0);                         // the spot itself, whether or not the diamond shows
             frame.DiamondSize = (float)(depth * dU);
@@ -1328,12 +1467,55 @@ namespace WaypointMarker
             }
             else { frame.TextSize = 0; frame.Text = ""; frame.Title = ""; frame.Edge = false; }
 
+            // 1.11: the other diamonds. Each stands over its own monster, pulled in and lifted like the marker
+            // itself when it is far, and is as big on screen as the marker's diamond when that one stands alone.
+            frame.MarkCount = liveMarkCount;
+            for (int i = 0; i < liveMarkCount; i++)
+            {
+                View m = v;
+                double away = Geo.Place(eyeX, eyeY, eyeZ, liveMarks[i], Hover, Settings.MaxRange, FarLift, out m.X, out m.Y, out m.Z);
+                double deep = v.Flat ? Math.Max(MinDepth, (m.X - eyeX) * v.Fx + (m.Y - eyeY) * v.Fy + (m.Z - eyeZ) * v.Fz) : away + CameraBack;
+                frame.Marks[i] = m.At(0, 0, 0);
+                frame.MarkSizes[i] = (float)(deep * LoneDiamondPerMeter * pct);
+            }
+
             frame.Pointer = Settings.ShowArrow && Geo.Distance(me, spot) > 8.0;     // (never for a marker over your own head)
             frame.PointerLat = (float)spot.NS;
             frame.PointerLng = (float)spot.EW;
             frame.PointerAlt = (float)(spot.Z + Hover);
             frame.PointerSerial = pointerSerial;
 
+            LayNpcs(v, eyeX, eyeY, eyeZ, pct);
+            Hand();
+        }
+
+        /// <summary>
+        /// 1.12: the icons over the NPCs around you. Each stands on the point the marker would hover at over that
+        /// NPC (over its head), pulled in and lifted the same way when it is far, and keeps one size on screen.
+        /// </summary>
+        void LayNpcs(View v, double eyeX, double eyeY, double eyeZ, double pct)
+        {
+            for (int i = 0; i < MarkerFrame.MaxNpcs; i++)
+            {
+                string key = liveNpcKeys[i];
+                if (string.IsNullOrEmpty(key))
+                {
+                    frame.NpcKeys[i] = "";
+                    continue;
+                }
+                View m = v;
+                double away = Geo.Place(eyeX, eyeY, eyeZ, liveNpcs[i], Hover, Settings.MaxRange, FarLift, out m.X, out m.Y, out m.Z);
+                double deep = v.Flat ? Math.Max(MinDepth, (m.X - eyeX) * v.Fx + (m.Y - eyeY) * v.Fy + (m.Z - eyeZ) * v.Fz) : away + CameraBack;
+                double size = deep * NpcIconPerMeter * pct;
+                frame.Npcs[i] = m.At(size * 0.5, 0, 0);
+                frame.NpcSizes[i] = (float)size;
+                frame.NpcKeys[i] = key;
+            }
+        }
+
+        /// <summary>Hands the frame to the drawer.</summary>
+        void Hand()
+        {
             try
             {
                 drawer.Apply(frame);
@@ -1409,13 +1591,17 @@ namespace WaypointMarker
                                 if (!target.HasZ) spot.Z = me.Z;
                                 double dz = spot.Z - me.Z;
                                 d = Geo.FormatDistance(Geo.Distance(me, spot), Settings.Yards) + " " + Geo.Compass(me, spot);
-                                if (HeightMatters(target, Geo.Distance(me, spot), dz))
+                                if (HeightMatters(Geo.Distance(me, spot), dz))
                                     d += ", " + Geo.FormatDistance(Math.Abs(dz), Settings.Yards) + (dz > 0 ? " above you" : " below you");
                                 break;
                             }
                         case Mode.Entrance:
                             d = "Way in: " + entrance.Name + ", " + Geo.FormatDistance(Geo.Distance(me, entrance.Pos), Settings.Yards)
                               + " " + Geo.Compass(me, entrance.Pos);
+                            break;
+                        case Mode.Prey:
+                            d = Geo.FormatDistance(Geo.Distance(me, preyPos), Settings.Yards) + " " + Geo.Compass(me, preyPos)
+                              + " (the nearest one in sight)";
                             break;
                         case Mode.Route:
                             {
@@ -2447,13 +2633,15 @@ namespace WaypointMarker
             }
             Out("Marker: icon " + (Settings.ShowIcon ? Settings.Icon : "off") + ", diamond " + OnOff(Settings.ShowDiamond)
                 + ", arrow " + OnOff(Settings.ShowArrow) + ", label " + (Settings.ShowLabel ? (Settings.Shadow ? "on" : "on, no dark edge") : "off")
-                + ", size " + Settings.SizePercent + "%, range " + Settings.MaxRange + " m, " + (Settings.Yards ? "yards" : "meters") + ".");
+                + ", size " + Settings.SizePercent + "%, range " + Settings.MaxRange + " m, reach " + Settings.Reach + " m, "
+                + (Settings.Yards ? "yards" : "meters") + ".");
             Out(CameraLine());
             string routes;
             try { routes = RouteLine(); }
             catch (Exception ex) { routes = "Routes: can't say (" + ex.GetType().Name + ": " + ex.Message + ")."; }
             Out(routes);
             Out(QuestStatusLine());
+            Out(NpcStatus());
             Out(TrackStatusLine());
             string d;
             try { d = drawer.Describe(); } catch (Exception ex) { d = "drawer: " + ex.Message; }
@@ -2490,6 +2678,7 @@ namespace WaypointMarker
                          : "marker on step " + (routeDone + 1).ToString(CultureInfo.InvariantCulture) + " of "
                            + routeTotal.ToString(CultureInfo.InvariantCulture) + " of the way there.";
                 case Mode.Entrance: return "marker on the way in (" + entrance.Name + ").";
+                case Mode.Prey: return "marker on the nearest " + preyName + " in sight.";
                 case Mode.NoWayIn: return "no marker (dungeon with no way in on record).";
                 case Mode.OtherDungeon: return "no marker (you're in another dungeon).";
                 case Mode.InsideIt: return "no marker (you're inside it).";
