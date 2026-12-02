@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # WaypointMarker - Copyright (C) 2026 asalehtx
 # SPDX-License-Identifier: AGPL-3.0-only (see LICENSE)
+# Additional terms under section 7 of that license apply: see "Additional terms" in NOTICE.md.
 """Static check of the built WaypointMarker.dll. Nothing here runs the plugin.
 
 usage: check_plugin.py <WaypointMarker.dll> <source dir> --decal <Decal.Adapter.dll> [--decal <another>] --vvs <VirindiViewService.dll>
@@ -18,6 +19,9 @@ What it checks:
      and each list's columns stay clear of its scroll bar.
   6. The icons are 128x128 PNGs with transparency; the place table and the quest table unpack and have sane rows.
   7. One version everywhere: the DLL's own, the one in src/Engine.cs that /wp status says, and the newest entry of CHANGELOG.md.
+  8. Whose it is, everywhere: the DLL's file properties (what Windows shows under Properties > Details) carry the
+     copyright line and the source's address that src/Engine.cs has, every license header points to the added terms,
+     and NOTICE.md has those terms with the same line and address in them.
 Needs: dnfile (pip install dnfile). Pillow is optional (icon check).
 """
 import gzip
@@ -203,6 +207,42 @@ def resources(asm):
     return out
 
 
+def version_strings(pe):
+    """The strings of the DLL's Windows version resource: what Explorer shows under Properties > Details."""
+    out = {}
+    for group in getattr(pe, "FileInfo", None) or []:
+        for info in (group if isinstance(group, list) else [group]):
+            for table in getattr(info, "StringTable", None) or []:
+                for key, value in table.entries.items():
+                    out[key.decode("utf-8", "replace")] = value.decode("utf-8", "replace")
+    return out
+
+
+HEADER_MORE = 'Additional terms under section 7 of that license apply: see "Additional terms" in NOTICE.md.'
+
+
+def headers_without_the_added_terms(src, who):
+    """Files that carry the copyright header but don't say where the added terms are."""
+    missing, seen = [], 0
+    for root, dirs, files in os.walk(src):
+        dirs[:] = [d for d in dirs if d not in (".git", "out", "build", "deps", "__pycache__")]
+        for name in sorted(files):
+            path = os.path.join(root, name)
+            try:
+                head = open(path, encoding="utf-8").read(500)
+            except (UnicodeDecodeError, IOError):
+                continue
+            lines = head.split("\n")
+            for i, line in enumerate(lines[:4]):
+                if line.lstrip("/# ").startswith("WaypointMarker - " + who):
+                    seen += 1
+                    after = [l.lstrip("/# ") for l in lines[i + 1:i + 3]]
+                    if after != ["SPDX-License-Identifier: AGPL-3.0-only (see LICENSE)", HEADER_MORE]:
+                        missing.append(os.path.relpath(path, src))
+                    break
+    return seen, missing
+
+
 def main():
     args = sys.argv[1:]
     dll, src = args[0], args[1]
@@ -255,6 +295,38 @@ def main():
                 bad("the newest entry of CHANGELOG.md is %s, src/Engine.cs says %s" % (newest.group(1) if newest else "missing", said.group(1)))
     except IOError as ex:
         bad("the version can't be checked: %s" % ex)
+
+    # ---- 8. whose it is, everywhere
+    try:
+        who = re.search(r'public const string Copyright = "([^"]+)";', code)
+        home = re.search(r'public const string Home = "([^"]+)";', code)
+        if not who or not home:
+            bad("no Copyright or Home constant found in src/Engine.cs")
+        else:
+            who, home = who.group(1), home.group(1)
+            props = version_strings(me.pe)
+            legal = props.get("LegalCopyright", "")
+            if not legal.startswith(who + ". ") or not legal.endswith(" " + home) or "GNU AGPL v3" not in legal:
+                bad("the DLL's file properties don't carry the copyright line, the license and the source's address: %r" % legal)
+            if props.get("CompanyName", "") != who.split()[-1]:
+                bad("the DLL's file properties name %r as the company, want %r" % (props.get("CompanyName", ""), who.split()[-1]))
+            if props.get("FileVersion", "") != me.version or props.get("ProductName", "") != "WaypointMarker":
+                bad("the DLL's file properties say %r %r, want WaypointMarker %s" % (props.get("ProductName", ""), props.get("FileVersion", ""), me.version))
+            seen, missing = headers_without_the_added_terms(src, who)
+            if seen < 30:
+                bad("only %d files with the copyright header were found" % seen)
+            if missing:
+                bad("license headers that don't point to the added terms: %s" % ", ".join(missing))
+            notice = open(os.path.join(src, "NOTICE.md"), encoding="utf-8").read()
+            terms = re.search(r"^### Additional terms.*?(?=^## )", notice, re.M | re.S)
+            if not terms:
+                bad('NOTICE.md has no "Additional terms" section')
+            elif '"' + who + '"' not in terms.group(0) or home not in terms.group(0) or "7(b)" not in terms.group(0) or "7(c)" not in terms.group(0):
+                bad("the added terms in NOTICE.md don't name the copyright line, the source's address and both parts of section 7")
+            notes.append("file properties: %s" % legal)
+            notes.append("%d files carry the copyright header and point to the added terms" % seen)
+    except IOError as ex:
+        bad("whose it is can't be checked: %s" % ex)
 
     # ---- 2. the plugin class
     plugin = []

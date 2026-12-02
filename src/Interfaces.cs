@@ -1,5 +1,6 @@
 // WaypointMarker - Copyright (C) 2026 asalehtx
 // SPDX-License-Identifier: AGPL-3.0-only (see LICENSE)
+// Additional terms under section 7 of that license apply: see "Additional terms" in NOTICE.md.
 // Interfaces.cs - the two seams between the logic (Engine) and the game.
 // The plugin implements them with Decal; the offline tests implement them with fakes.
 using System;

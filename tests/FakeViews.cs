@@ -1,5 +1,6 @@
 // WaypointMarker - Copyright (C) 2026 asalehtx
 // SPDX-License-Identifier: AGPL-3.0-only (see LICENSE)
+// Additional terms under section 7 of that license apply: see "Additional terms" in NOTICE.md.
 // FakeViews.cs - a stand-in for the window's controls, so that the real MainView.cs runs in the simulation
 // against the real res/mainView.xml (1.6).
 //

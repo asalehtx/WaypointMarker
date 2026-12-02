@@ -96,6 +96,7 @@
         <control progid="DecalControls.PushButton" name="btnStatus" left="154" top="222" width="138" height="20" text="Status in chat" />
         <control progid="DecalControls.StaticText" name="lblHint1" left="8" top="256" width="504" height="16" text="In chat: /wp Emily Yarow, /wp find blacksmith, /wp 24.9N 48.5E, /wp save," />
         <control progid="DecalControls.StaticText" name="lblHint2" left="8" top="274" width="504" height="16" text="/wp quest rynthid, /wp quest next, /wp tracker, /wp route, /wp clear, /wp help" />
+        <control progid="DecalControls.StaticText" name="lblAbout" left="8" top="292" width="504" height="16" text="Copyright (C) 2026 asalehtx. GNU AGPL v3, no warranty: /wp about" />
       </control>
     </page>
 

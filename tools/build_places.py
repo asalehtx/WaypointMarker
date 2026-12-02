@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # WaypointMarker - Copyright (C) 2026 asalehtx
 # SPDX-License-Identifier: AGPL-3.0-only (see LICENSE)
+# Additional terms under section 7 of that license apply: see "Additional terms" in NOTICE.md.
 """Builds the place table that WaypointMarker embeds.
 
 Reads the ACE world database as SQL files (ACE-World-16PY base + ACE-World-16PY-Patches)

@@ -10,6 +10,16 @@ Licensed under the GNU Affero General Public License, version 3 (SPDX: AGPL-3.0-
 
 The plugin exists because of the ACEmulator (ACE) project. Its two tables are derived from ACE's world database, and what it knows about how a server behaves was read in ACE's server code. See sections 1, 2 and 8.
 
+### Additional terms (section 7 of the license), from version 1.12.1 on
+
+Section 7 of the GNU Affero General Public License, version 3, lets a copyright holder add a few kinds of terms to their own material. Two are added here. They apply to WaypointMarker's own material as described above, from version 1.12.1 on.
+
+1. **The author credit stays (section 7(b)).** The notice "Copyright (C) 2026 asalehtx" and the address of this repository, https://github.com/asalehtx/WaypointMarker, must be kept, readable and unchanged, wherever WaypointMarker has them: in the headers of the source files, in the assembly information that becomes the DLL's file properties, and in the legal notices the plugin shows (`/wp about`, `/wp help`, `/wp status` and the last line of the window's Options tab). A work that contains this material keeps showing them. You may put a notice of your own next to them.
+
+2. **Where it comes from is not misrepresented, and a changed version is marked (section 7(c)).** You may not present this material, or a work based on it, as written by someone else, or present a changed version as the original WaypointMarker. A changed version must be marked in a reasonable way as different from the original: for example by a different name, or by a line in the notices it shows that says who changed it and when.
+
+These two terms add to what the license asks anyway (its sections 4 and 5: keep the notices, and say that you changed the work and when). They take none of its permissions away. They do not apply to what the sections below attribute to someone else, such as the two tables derived from ACE's data and the window code in `src/VirindiViews/`. Versions 1.8 and 1.12 were published without them and stay that way.
+
 ## 1. The place table (`res/places.tsv.gz`, also inside `WaypointMarker.dll`)
 
 Names, jobs and positions of NPCs, vendors, portals, lifestones, towns and dungeons; where each portal drops you and who may use it; the recall spells with a fixed landing spot; and which landblocks are land (worked out from the table of wilderness spawns). All taken from the ACE world database:

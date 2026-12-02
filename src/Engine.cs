@@ -1,5 +1,6 @@
 // WaypointMarker - Copyright (C) 2026 asalehtx
 // SPDX-License-Identifier: AGPL-3.0-only (see LICENSE)
+// Additional terms under section 7 of that license apply: see "Additional terms" in NOTICE.md.
 // Engine.cs - all of WaypointMarker's behavior: commands, lookup, where the marker goes, what it says.
 // It only talks to IGame and IDrawer, so the offline tests can run it with fakes.
 using System;
@@ -12,7 +13,14 @@ namespace WaypointMarker
 {
     public sealed partial class Engine
     {
-        public const string Version = "1.12";
+        public const string Version = "1.12.1";
+
+        /// <summary>
+        /// Who wrote this, and where the license and the source are. /wp about, /wp help and /wp status say them, the DLL's
+        /// file properties and the window's Options tab too, and they stay there in a changed version (NOTICE.md, "Additional terms").
+        /// </summary>
+        public const string Copyright = "Copyright (C) 2026 asalehtx";
+        public const string Home = "https://github.com/asalehtx/WaypointMarker";
         public const int LinkId = 5721424;        // our own clickable chat links
         public const int CoordLinkId = 110011;    // the id GoArrow and UtilityBelt put on coordinates in chat
 
@@ -326,6 +334,9 @@ namespace WaypointMarker
                 case "status":
                     if (rest.Length == 0) { Status(); return; }
                     break;
+                case "about":
+                    if (rest.Length == 0) { About(); return; }
+                    break;
                 case "route":
                 case "way":
                     RouteCommand(rest.ToLowerInvariant());
@@ -370,7 +381,7 @@ namespace WaypointMarker
 
         void Help()
         {
-            Out("WaypointMarker " + Version + ". Type a name and it finds it:");
+            Out("WaypointMarker " + Version + ", " + Copyright + ". Type a name and it finds it:");
             Out("/wp <name>: marks the best match (NPC, vendor, town, dungeon, portal or a place you saved). /wp find <text> lists matches.");
             Out("/wp 24.9N 48.5E [height] [name] | /wp <landcell> <x> <y> <z> [name] | /wp here [name] | /wp sel | /wp clear");
             Out("/wp save [name] | /wp forget <name> | /wp places");
@@ -379,6 +390,18 @@ namespace WaypointMarker
             Out("/wp tracker: your quest timers, kill counts and one-time quests, read from /myquests. /wp tracker <text> | refresh | help");
             Out("/wp icon bang|question|contract|off | /wp diamond|arrow|label|shadow|camera|pin|snap|npcs on|off | /wp size 50-300 | /wp range 20-200 | /wp reach 0-300 | /wp yards | /wp meters");
             Out("/wp test puts a row of samples in front of you. /wp status shows what's going on.");
+            Out("/wp about: who made this, the license (GNU AGPL v3, no warranty) and where the source is.");
+        }
+
+        /// <summary>
+        /// The plugin's legal notices, in the license's sense of the word: the copyright line, that there is no warranty,
+        /// that you may pass it on under the license, and where the license is. Three lines of chat; nothing else happens.
+        /// </summary>
+        void About()
+        {
+            Out("WaypointMarker " + Version + ". " + Copyright + ".");
+            Out("Free software under the GNU Affero General Public License, version 3: you may use it, change it and share it under that license. There is no warranty.");
+            Out("The license is LICENSE.txt in the zip. A changed version keeps these lines and says that it is changed (NOTICE.txt). Source: " + Home);
         }
 
         static double Num(Match m, string group)
@@ -2625,6 +2648,7 @@ namespace WaypointMarker
         {
             Out("WaypointMarker " + Version + ". " + table.All.Count + " places, " + table.DungeonBlocks + " dungeon landblocks"
                 + (table.Stamp.Length > 0 ? " (" + table.Stamp + ")" : "") + ". " + Saved.Items.Count + " saved.");
+            Out(Copyright + ". GNU AGPL v3, no warranty: /wp about.");
             if (target == null) Out("No waypoint set.");
             else
             {

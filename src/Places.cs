@@ -1,5 +1,6 @@
 // WaypointMarker - Copyright (C) 2026 asalehtx
 // SPDX-License-Identifier: AGPL-3.0-only (see LICENSE)
+// Additional terms under section 7 of that license apply: see "Additional terms" in NOTICE.md.
 // Places.cs - the built-in table of NPCs, vendors, portals, lifestones, towns and dungeons, the saved places,
 // and the search over both. Also what the table knows about travel: where each portal drops you, the recall
 // spells with a fixed landing spot, and which landblocks are land. No Decal types.

@@ -1,5 +1,6 @@
 // WaypointMarker - Copyright (C) 2026 asalehtx
 // SPDX-License-Identifier: AGPL-3.0-only (see LICENSE)
+// Additional terms under section 7 of that license apply: see "Additional terms" in NOTICE.md.
 // RouteEngineTests.cs - the engine following a fast route, learning recalls and portals from what happens in the
 // game, and the route commands. On the small world of RouteTests.cs, then on the real table.
 // Part of the test program in Tests.cs.
