@@ -13,7 +13,7 @@ namespace WaypointMarker
 {
     public sealed partial class Engine
     {
-        public const string Version = "1.12.1";
+        public const string Version = "1.13";
 
         /// <summary>
         /// Who wrote this, and where the license and the source are. /wp about, /wp help and /wp status say them, the DLL's
@@ -359,6 +359,9 @@ namespace WaypointMarker
                 case "track":
                     TrackCommand(rest);
                     return;
+                case "xp":
+                    XpCommand(rest);
+                    return;
             }
 
             // coordinates?
@@ -388,6 +391,7 @@ namespace WaypointMarker
             Out("Far targets get the fast way, step by step: /wp route shows it again. /wp route on|off|skip|unskip | /wp recalls | /wp portals");
             Out("/wp quest <text> finds a quest and walks you through it: /wp quest next | back | steps | where | clear");
             Out("/wp tracker: your quest timers, kill counts and one-time quests, read from /myquests. /wp tracker <text> | refresh | help");
+            Out("/wp xp: the best experience for your level, what is open to you first. /wp xp all | <text> | hide <text> | bonus <percent> | help");
             Out("/wp icon bang|question|contract|off | /wp diamond|arrow|label|shadow|camera|pin|snap|npcs on|off | /wp size 50-300 | /wp range 20-200 | /wp reach 0-300 | /wp yards | /wp meters");
             Out("/wp test puts a row of samples in front of you. /wp status shows what's going on.");
             Out("/wp about: who made this, the license (GNU AGPL v3, no warranty) and where the source is.");
@@ -581,6 +585,14 @@ namespace WaypointMarker
                     if (offered != null) StartHit(offered);
                     else StartQuest(picked);
                 }
+            }
+            else if (payload[0] == 'X')
+            {
+                int id;
+                XpTable t = Xp();
+                if (t != null && int.TryParse(payload.Substring(1), NumberStyles.None, CultureInfo.InvariantCulture, out id)
+                    && id >= 1 && id <= t.All.Count)
+                    XpStart(t.All[id - 1]);
             }
         }
 
@@ -934,6 +946,7 @@ namespace WaypointMarker
         public void Logoff()
         {
             TrackLogoff();
+            XpLogoff();
             SafeClear();
             NpcLogoff();
             haveMe = false;
@@ -2667,6 +2680,7 @@ namespace WaypointMarker
             Out(QuestStatusLine());
             Out(NpcStatus());
             Out(TrackStatusLine());
+            Out(XpStatusLine());
             string d;
             try { d = drawer.Describe(); } catch (Exception ex) { d = "drawer: " + ex.Message; }
             foreach (string line in d.Split('\n')) if (line.Trim().Length > 0) Out(line.Trim());

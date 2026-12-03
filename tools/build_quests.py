@@ -53,6 +53,23 @@ monster drop that key, does the key fit that lock, does the portal ask for a fla
 does everything stand where the portal before it leads). A line the database doesn't bear out stops the
 build. The file's own top says how its lines are written.
 
+The picks of experience (table version 4). Some rewards are a share of the level you are on: "30% of what
+your next level takes, at most 1,017,135,420". They grow with you, so the best of them are the best
+experience there is at a high level. This tool lists them (Builder.xp): every reward of that kind that an
+NPC who stands in the world hands out for something given or shown to it, or for being talked to, with every
+branch of it (the first time often pays more than the times after, a hundred of a thing more than ten), the
+flags that say whether a branch is open to you, and the quests of this table that lead to it. One thing
+handed to several NPCs for the same reward on the same flags is one pick, and so are several things one NPC
+takes for the same reward. A reward gets on the list as one of five kinds, by what it pays and how often
+(xp_tier has the numbers):
+  D  a daily: its timer is a day or less, and it pays well at level 200 or at the top
+  W  a weekly: its timer is a week or less, and it pays well at the top
+  S  one to save: a thing to hand in, no timer, and it pays the more the higher your level, all the way up
+  O  once: no timer, a flag that can be solved a single time holds it back after, and it pays well at 200
+  F  one to farm: a thing to hand in, no timer, pays well at the top (the thing itself may be hard to come by)
+The plugin shows them (/wp xp) with what each pays at your level. It is the database's reading: a server
+that changed a reward, a timer or a level limit, or switched a quest off, pays what it pays.
+
 Output lines (tab separated):
   #  comment / version line
   F  flag  role  quests
@@ -72,6 +89,24 @@ Output lines (tab separated):
         role n: a flag the quest needs you to have: the member flag of the society one of its steps asks a
                 rank of. quests = quest ids.
         A flag names a quest once per role: the first of its steps that has to do with it.
+  X  kind  timer  how  things  flags  name  search
+        a pick of experience (see above). These rows and their B rows stand right after the F rows. kind = D, W,
+        S, O or F. timer = the longest wait, in seconds, of the flags that hold a branch back (0 = none).
+        how: g = you hand something over, t = you talk to the NPC. things = what to hand over, "class id:name"
+        joined by ";" (empty for t). flags = the timers the reward itself starts: the plugin's tracker puts a
+        star on them. name = what the plugin calls it.
+        search = more lower-case words to find it by: its NPCs, its things, its flags, the quests that lead to it.
+  B  share  most  least  need  level  maxlevel  open  stamp  held  quests
+        one branch of the pick above, the best share first. share = the part of a level (0.3 = 30%), most and
+        least = the bounds in experience points (0 = none), need = how many of the thing it takes at once (0
+        for t), level / maxlevel = character level limits (0 = none).
+        open = flags that must not be holding you back for this branch: its script asks. (A flag holds you
+        back while it is on your list with its wait still running or its solves used up.)
+        stamp = flags with a wait or a single solve that the branch stamps every time and doesn't ask about:
+        they hold back the next time, by way of whatever gets you the thing to hand in.
+        held = flags that must be holding you back: the mark of a first time already had. Only flags the
+        server has a row for are listed (its /myquests shows no others).
+        quests = ids of the quests that lead to this branch.
   O  id  name
         a thing in the world a step is done at: an NPC, a monster, a chest, a portal, an item on the ground.
   A  cell  x  y  z  n
@@ -1532,9 +1567,11 @@ class Builder(object):
             old = best.get(same)
             if old is None:
                 best[same] = q
+                q["tied"] = set(q["leaves"])         # every way this quest stands for, the folded ones too (see xp)
                 quests.append(q)
             else:
                 self.stats["variants folded into a shorter one"] += 1
+                old["tied"] |= set(q["leaves"])
                 marks, gates, prize = old["marks"] | q["marks"], old["gates"] & q["gates"], old["prize"] | q["prize"]
                 if (len(q["steps"]), q["holes"]) < (len(old["steps"]), old["holes"]):
                     for k in ("steps", "cut", "holes", "leaves", "search", "repeat", "kind"):
@@ -1546,6 +1583,151 @@ class Builder(object):
         quests.extend(self.pickups(quests))
         quests.extend(self.by_hand(hand, quests))
         return quests
+
+    def xp(self, quests):
+        """The picks of experience (see the top of this file): [{"tier", "timer", "give", "items", "names", "flags",
+        "label", "top", "branches": [{"award", "need", "lo", "hi", "open", "stamp", "held", "timers", "quests"}]}].
+        quests = the quests made so far; a branch names the ones that were made from its ways."""
+        W, Q = self.W, self.world.Q
+        tied = defaultdict(list)                 # a way's stand-in -> the quests it went into
+        for q in quests:
+            for i in sorted(q.get("tied", ())):
+                tied[i].append(q)
+        societies = set(f for f in MEMBER_FLAG.values() if f in Q)
+        waits = lambda f: (Q[f].get("min_Delta") or 0) > 0
+        single = lambda f: (Q[f].get("max_Solves") or 0) == 1
+
+        raw = {}                                 # (NPC's name, handed over?, the thing) -> what it pays -> the ways there
+        for i, l in enumerate(self.leaves):
+            if not self.live[i] or l.cat not in (C_USE, C_GIVE, C_REFUSE):
+                continue
+            awards = set(award_of(a) for a in l.acts if a.get("type") == A_PROP_XP)
+            awards = set(a for a in awards if a[0] > 0)
+            if not awards:
+                continue
+            w = W[l.owner]
+            if not w["name"] or JUNK.search(w["name"]) or not self.is_npc(w) or not self.placed(l.owner):
+                continue
+            give = l.cat in (C_GIVE, C_REFUSE)
+            unit = raw.setdefault((w["name"], give, l.item if give else 0), defaultdict(list))
+            for award in awards:
+                unit[award].append(i)
+
+        def branch(award, ways, item):
+            # What every way to this award asked and stamped; the rest is the state of other things. Only flags
+            # the server has a row for count: /myquests lists no others, so the plugin never sees them.
+            common = set(self.leaves[ways[0]].conds)
+            always = set(self.fx[ways[0]].stamps)
+            los, his = [], []
+            for i in ways:
+                common &= set(self.leaves[i].conds)
+                always &= self.fx[i].stamps
+                lo, hi = needs(self.leaves[i].conds, self.fx[i])[1:]
+                los.append(lo)
+                his.append(hi)
+            asked, held, need = set(), set(), 1 if item else 0
+            for c in common:
+                if c[0] in ("quest", "update") and c[1] in Q:
+                    # InqQuest says yes when the flag holds you back (on its wait, or out of solves);
+                    # UpdateQuest says yes when it could stamp the flag, which is the other way round
+                    back = c[2] if c[0] == "quest" else not c[2]
+                    (held if back else asked).add(c[1])
+                elif c[0] == "owns" and c[3] is True and item and c[1] == item:
+                    need = max(need, c[2] or 1)
+            stamped = set(f for f in always if f in Q and (waits(f) or single(f)))
+            if stamped & societies:
+                asked |= societies               # a character joins one society: a member of any can't join another
+            asked -= held
+            made = []
+            for i in ways:
+                for q in tied.get(self.first[i], ()):
+                    if not any(q is o for o in made):
+                        made.append(q)
+            lo, hi = xp_levels(los, his)
+            return {"award": award, "need": need, "lo": lo, "hi": hi,
+                    "open": tuple(sorted(asked)), "stamp": tuple(sorted(stamped - asked - held)), "held": tuple(sorted(held)),
+                    "timers": tuple(sorted(f for f in stamped if waits(f))), "always": set(f for f in always if f in Q), "quests": made}
+
+        def settled(branches):
+            # A flag that must be holding you back is the mark of a first time already had where another branch
+            # of the same reward asks about it the other way round and stamps it: that is the first time's own
+            # branch. Any other such flag is the mark of a quest under way (it was started, a part of it is
+            # done) and says nothing about what the reward pays the next time: it is left out.
+            firsts = set(f for b in branches for f in b["open"] if f in b["always"])
+            return [dict(b, held=tuple(f for f in b["held"] if f in firsts)) for b in branches]
+
+        def face(b):
+            # a branch as it looks from outside: all but the ways to it
+            return (b["award"], b["need"], b["lo"], b["hi"], b["open"], b["stamp"], b["held"], b["timers"])
+
+        def by_quest(branches):
+            # what one NPC pays for being talked to can be several quests' ends: two branches belong together
+            # when they have a flag in common
+            groups = []
+            for b in branches:
+                flags = set(b["open"]) | set(b["stamp"]) | set(b["held"])
+                mine = {"flags": flags, "branches": [b]}
+                for g in [g for g in groups if g["flags"] & flags]:
+                    mine["flags"] |= g["flags"]
+                    mine["branches"] = g["branches"] + mine["branches"]
+                    groups.remove(g)
+                groups.append(mine)
+            return [g["branches"] for g in groups]
+
+        def joined(parts):
+            # the units of one pick as one: a branch they share is one branch, with the quests of each
+            branches = {}
+            for u in parts:
+                for b in u["branches"]:
+                    mine = branches.setdefault(face(b), dict(b, quests=[]))
+                    for q in b["quests"]:
+                        if not any(q is o for o in mine["quests"]):
+                            mine["quests"].append(q)
+            return {"give": parts[0]["give"], "names": sorted(set(n for u in parts for n in u["names"])),
+                    "items": sorted(set(i for u in parts for i in u["items"]), key=lambda i: (self.world.name(i).lower(), i)),
+                    "branches": [branches[k] for k in sorted(branches, key=str)]}
+
+        units = []
+        for (name, give, item), by_award in sorted(raw.items()):
+            branches = [branch(award, ways, item) for award, ways in sorted(by_award.items())]
+            for part in ([branches] if give else by_quest(branches)):
+                units.append({"give": give, "names": [name], "items": [item] if give else [], "branches": settled(part)})
+        sig = lambda u: (u["give"], frozenset(face(b) for b in u["branches"]))
+        # the same thing handed to several NPCs (or the same talk had with several) for the same reward on the
+        # same flags: one pick. A talk that goes by no flag at all is each NPC's own.
+        same = defaultdict(list)
+        for n, u in enumerate(units):
+            flagged = any(b["open"] or b["stamp"] or b["held"] for b in u["branches"])
+            same[(tuple(u["items"]), sig(u), None if (u["give"] or flagged) else n)].append(u)
+        wide = [joined(parts) for key, parts in sorted(same.items(), key=lambda kv: str(kv[0]))]
+        # several things the same NPCs take for the same reward: one pick
+        same = defaultdict(list)
+        for n, u in enumerate(wide):
+            same[(tuple(u["names"]), sig(u), None if u["give"] else n)].append(u)
+        picks = []
+        for key, parts in sorted(same.items(), key=lambda kv: str(kv[0])):
+            u = joined(parts)
+            # the flags that say whether a branch is open: a pick's timer is the longest wait among them
+            gates = set(f for b in u["branches"] for f in b["open"] + b["stamp"])
+            timer = max([Q[f].get("min_Delta") or 0 for f in gates] or [0])
+            once = any(single(f) for f in gates)
+            tier = xp_tier([b["award"] for b in u["branches"]], timer, once, u["give"])
+            if not tier:
+                continue
+            for item in u["items"]:
+                assert ";" not in self.world.name(item), item
+            label = xp_label([self.world.name(i) for i in u["items"]], u["names"])
+            found_by = xp_found_by(u["names"], [self.world.name(i) for i in u["items"]], u["branches"])
+            picks.append({"tier": tier, "timer": timer, "give": u["give"], "items": u["items"], "names": u["names"],
+                          # the timers a star goes on in the tracker: the ones the reward itself starts
+                          "flags": sorted(set(f for b in u["branches"] for f in b["timers"])),
+                          "label": label, "search": xp_words(found_by, label),
+                          "top": max(share_xp(b["award"], XP_TOP - 1) for b in u["branches"]),
+                          "branches": sorted(u["branches"], key=lambda b: (-b["award"][0], -b["award"][1], str(face(b))))})
+        picks.sort(key=lambda p: ("DWSOF".index(p["tier"]), -p["top"], p["label"]))
+        self.stats["picks of experience"] = len(picks)
+        self.stats["rewards that are a share of a level, of which the picks are the best"] = len(same)
+        return picks
 
     def waits(self, quests):
         """How long until a quest can be done again, where one timer is common to all its ways.
@@ -2015,6 +2197,105 @@ class Builder(object):
         return quests
 
 
+XP_TOP = 275                # the highest level
+XP_DAY, XP_WEEK = 86400, 7 * 86400
+
+
+def award_of(a):
+    """(share of a level, most, least) of an award of that kind, the bounds read as the server reads them
+    (EmoteManager, AwardLevelProportionalXP: the 64-bit column where it has a value, else the other, else 0)."""
+    def first(*keys):
+        for k in keys:
+            if a.get(k) is not None:
+                return int(a[k])
+        return 0
+    return (a.get("percent") or 0, first("max_64", "max"), first("min_64", "min"))
+
+
+def level_total(level):
+    b = float(level + 5)
+    return b * b * b * b * b / 9.0 - 864.0
+
+
+def level_cost(level):
+    """The experience it takes to get from this level to the next. The plugin does the same sum (LevelMath.Cost):
+    what a character has in all at a level is (level + 5)^5 / 9 - 864, to within a point of the game's own table."""
+    level = max(1, min(XP_TOP - 1, level))
+    return level_total(level + 1) - level_total(level)
+
+
+def share_xp(award, level):
+    """What a share of a level comes to at a level: the server's own sum (Player.GrantLevelProportionalXp).
+    (Python's round and C#'s Math.Round both send half a point to the even number.)"""
+    pct, most, least = award
+    v = int(round(level_cost(level) * pct))
+    if most > 0:
+        v = min(v, most)
+    if least > 0:
+        v = max(v, least)
+    return v
+
+
+def xp_levels(los, his):
+    """The level limits of a branch that several ways lead to (each with its own, 0 = none): the widest range
+    any of them allows. From the lowest level a way opens at; with no upper limit where one way has none."""
+    return min(los), 0 if 0 in his else max(his)
+
+
+def xp_found_by(names, things, branches):
+    """Everything a pick can be found by: its NPCs (a name for three of them leaves two out), its things, the
+    flags its branches go by, and the names of the quests that lead to it."""
+    texts = list(names) + list(things)
+    for b in branches:
+        texts.extend(b["open"] + b["stamp"] + b["held"])
+        texts.extend(q["name"] for q in b["quests"])
+    return texts
+
+
+def xp_tier(awards, timer, once, give):
+    """The kind of pick a reward is, "" for one that is none. awards = [(share, most, least)], the branches: what
+    counts is the best of them. timer = the longest wait of a flag the reward stamps, once = it stamps a flag
+    that can be solved a single time, give = something is handed over for it.
+    (A level takes 990 million at 200 and 3,390 million at 274.)"""
+    best = lambda level: max(share_xp(a, level) for a in awards)
+    at200, top = best(200), best(XP_TOP - 1)
+    grows = max([level for level in range(2, XP_TOP) if best(level) > best(level - 1)] or [1])
+    if 0 < timer <= XP_DAY and (at200 >= 250000000 or top >= 500000000):
+        return "D"
+    if XP_DAY < timer <= XP_WEEK and top >= 500000000:
+        return "W"
+    if give and timer == 0 and not once and grows >= 270 and top >= 200000000:
+        return "S"
+    if once and timer == 0 and at200 >= 100000000:
+        return "O"
+    if give and timer == 0 and not once and top >= 200000000:
+        return "F"
+    return ""
+
+
+XP_NO_WORDS = frozenset(("and", "for", "level", "most", "the"))       # what a reward's own wording is made of ("30% of a level in xp (at most ...)")
+
+
+def xp_words(texts, without):
+    """The words of some texts, as the plugin's search has words (lower case, apostrophes dropped, letters and
+    digits kept), each once, in order, less the ones a text the plugin has anyway is made of. Numbers and
+    words of one or two letters say nothing: left out."""
+    words = lambda text: re.sub(r"[\W_]+", " ", str(text).lower().replace("'", "").replace("\u2019", "")).split()
+    have = set(words(without)) | XP_NO_WORDS
+    return " ".join(sorted(set(w for text in texts for w in words(text) if len(w) > 2 and not w.isdigit()) - have))
+
+
+def xp_label(items, names):
+    """What the plugin calls a pick: "Old Medal for Quartermaster", "Shard or 2 others for A or B", or the NPC alone."""
+    def some(words):
+        if len(words) == 1:
+            return words[0]
+        if len(words) == 2:
+            return "%s or %s" % (words[0], words[1])
+        return "%s or %d others" % (words[0], len(words) - 1)
+    return "%s for %s" % (some(items), some(names)) if items else some(names)
+
+
 def level_text(lo, hi):
     if lo and hi:
         return "%d-%d" % (lo, hi)
@@ -2106,7 +2387,7 @@ def clean(text):
     return re.sub(r"\s+", " ", str(text)).strip()
 
 
-def write(world, quests, out_path, stamp, say, common=()):
+def write(world, quests, out_path, stamp, say, common=(), picks=()):
     objs = {}
     order = []
     for q in quests:
@@ -2145,11 +2426,21 @@ def write(world, quests, out_path, stamp, say, common=()):
         for society, f in sorted(MEMBER_FLAG.items()):
             if f in world.Q and any(st.kind == "N" and st.text.endswith(" of the " + society) for st in q["steps"]):
                 ties[(f, "n")].append(str(n + 1))
-    lines = ["# WaypointMarker quests 3 | %s" % stamp,
-             "# %d quests, %d things in the world, %d quest flags tied to quests. Made by tools/build_quests.py from the ACE world database (AGPL-3.0)."
-             % (len(quests), len(order), len(set(f for f, role in ties if role != "n")))]
+    lines = ["# WaypointMarker quests 4 | %s" % stamp,
+             "# %d quests, %d things in the world, %d quest flags tied to quests, %d picks of experience. Made by tools/build_quests.py from the ACE world database (AGPL-3.0)."
+             % (len(quests), len(order), len(set(f for f, role in ties if role != "n")), len(picks))]
     for f, role in sorted(ties):
         lines.append("F\t%s\t%s\t%s" % (clean(f), role, ",".join(ties[(f, role)])))
+    number = dict((id(q), n + 1) for n, q in enumerate(ordered))
+    for p in picks:
+        lines.append("\t".join(("X", p["tier"], str(p["timer"]), "g" if p["give"] else "t",
+                                 ";".join("%d:%s" % (i, clean(world.name(i))) for i in p["items"]),
+                                 ",".join(clean(f) for f in p["flags"]), clean(p["label"]), clean(p["search"]))))
+        for b in p["branches"]:
+            pct, most, least = b["award"]
+            lines.append("\t".join(("B", repr(pct), str(most), str(least), str(b["need"]), str(b["lo"]), str(b["hi"]),
+                                     ",".join(b["open"]), ",".join(b["stamp"]), ",".join(b["held"]),
+                                     ",".join(str(n) for n in sorted(number[id(q)] for q in b["quests"])))))
     for o in order:
         lines.append("O\t%d\t%s" % (ids[o], clean(world.name(o))))
         for cell, x, y, z, n in objs[o]:
@@ -2434,6 +2725,251 @@ def selftest_by_hand():
     assert w["links"] == {D_LINK_ONE: 70110, D_LINK_TWO: 5}, w["links"]
 
 
+def toy_xp_world():
+    """A world for the checks of the picks of experience. Each NPC is there for a rule:
+    two quartermasters who take the same medal on the same flags (the first time pays more); a sergeant and a
+    corporal whose talk is the end of two quests (the same talk at two NPCs is one pick); a gambler who pays as
+    the dice fall; a clerk whose reward is small; a recruiter for each of two societies, and an officer of one
+    of them; a paymaster whose orders are a whole level at any level (one handed over, one only shown); a mayor
+    who pays once a week from level 200 on; a crier whose script stamps and asks in one; a collector who pays by
+    the hundred, the ten and the one; two bankers under one name whose scripts differ; and four that are no
+    pick however well they pay: one that stands nowhere, one that is fought, one of the server's own helpers,
+    and one whose reward waits for an event that is never on."""
+    def thing(wcid, kind, name, **more):
+        w = {"wcid": wcid, "cls": "toy", "type": kind, "name": name, "ints": {}, "bools": {}, "strs": {S_NAME: name},
+             "pos": {}, "links": {}, "emotes": [], "create": [], "gens": []}
+        w.update(more)
+        return w
+
+    def script(cat, acts, quest=None, item=None):
+        return {"cat": cat, "prob": 1, "wcid": item, "quest": quest, "acts": acts}
+
+    def share(pct, most=None, least=None):
+        return {"type": A_PROP_XP, "percent": pct, "max_64": most, "min_64": least}
+
+    ask = lambda f: {"type": A_INQ, "message": f}
+    stamp = lambda f: {"type": A_STAMP, "message": f}
+    level = lambda lo, hi, key: {"type": 36, "stat": I_LEVEL, "min": lo, "max": hi, "message": key}
+    owns = lambda wcid, n, key: {"type": A_OWNS, "weenie_Class_Id": wcid, "stack_Size": n, "message": key}
+    npc = lambda wcid, name, emotes: thing(wcid, T_CREATURE, name, bools={B_ATTACKABLE: False}, emotes=emotes)
+    medal = [script(C_GIVE, [ask("MedalWait")], item=941),
+             script(C_QUEST_OK, [{"type": A_TELL, "message": "Come back tomorrow."}], "MedalWait"),
+             script(C_QUEST_NO, [stamp("MedalWait"), ask("MedalFirst")], "MedalWait"),
+             script(C_QUEST_NO, [stamp("MedalFirst"), share(0.6, 1200000000)], "MedalFirst"),
+             script(C_QUEST_OK, [share(0.5, 1000000000)], "MedalFirst")]
+    # the talk: from level 100 on the drill (a pick), below that a chore (none): no flag in common. The drill
+    # pays once it was started, which is the mark of a quest under way and no part of the pick; before that
+    # there is a first drill on a timer of its own, which asks about that mark and doesn't stamp it.
+    drill = [script(C_USE, [level(100, 999, "Grown")]),
+             script(C_TEST_OK, [ask("DrillStarted")], "Grown"),
+             script(C_QUEST_OK, [ask("DrillWait")], "DrillStarted"),
+             script(C_QUEST_NO, [stamp("DrillWait"), share(0.3, 400000000)], "DrillWait"),
+             script(C_QUEST_NO, [ask("FirstDrillWait")], "DrillStarted"),
+             script(C_QUEST_NO, [stamp("FirstDrillWait"), share(0.2, 300000000)], "FirstDrillWait"),
+             script(C_TEST_NO, [ask("ChoreWait")], "Grown"),
+             script(C_QUEST_NO, [stamp("ChoreWait"), share(0.5, 1000)], "ChoreWait")]
+    things = [
+        npc(940, "Quartermaster", medal),
+        thing(941, 1, "Old Medal"),
+        npc(942, "Second Quartermaster", medal),
+        npc(943, "Drill Sergeant", drill),
+        # to be fought: no NPC, whatever it pays for a pay order
+        thing(944, T_CREATURE, "Medal Thief", bools={B_ATTACKABLE: True}, emotes=[script(C_GIVE, [share(1)], item=953)],
+              create=[(9, wcid, 0, 0) for wcid in (941, 946, 948, 951, 953, 955, 957, 963, 964, 966, 969)]),
+        # two scripts for one hand-in: the server picks one by chance. Both count the hand-ins on a flag with no
+        # wait and no end, which holds nothing back; and one has a share of nothing in it, which is no reward.
+        npc(945, "Gambler", [script(C_GIVE, [stamp("GambleCount"), share(1, 250000000), share(0)], item=946),
+                             script(C_GIVE, [stamp("GambleCount"), share(0.01, 250000000)], item=946)]),
+        thing(946, 1, "Lucky Coin"),
+        npc(947, "Clerk", [script(C_GIVE, [share(0.5, 1000)], item=948)]),
+        thing(948, 1, "Form"),
+        npc(949, "Hand Recruiter", [script(C_GIVE, [stamp("CelestialHandMember"), share(0.2, 198157237)], item=951)]),
+        npc(950, "Web Recruiter", [script(C_GIVE, [stamp("EldrytchWebMember"), share(0.2, 198157237)], item=951)]),
+        thing(951, 1, "Shard"),
+        # one order is handed over, the other only shown (the NPC gives it back): a hand-in all the same
+        npc(952, "Paymaster", [script(C_GIVE, [share(1)], item=953), script(C_REFUSE, [share(1)], item=957)]),
+        thing(953, 1, "Pay Order"),
+        # the mayor asks about a flag the server has no row for (the plugin could never see it), and about two
+        # timers: the longer one is the pick's
+        npc(954, "Mayor", [
+            script(C_GIVE, [level(200, 999, "Old")], item=955),
+            script(C_TEST_OK, [ask("NoSuchFlag")], "Old"),
+            script(C_QUEST_NO, [ask("TokenWait")], "NoSuchFlag"),
+            script(C_QUEST_NO, [ask("TokenDaily")], "TokenWait"),
+            script(C_QUEST_NO, [stamp("TokenWait"), stamp("TokenDaily"), share(0.25, 0, 5)], "TokenDaily")]),
+        thing(955, 1, "Token"),
+        # stands nowhere: no pick, however well it pays
+        npc(956, "Lost Paymaster", [script(C_GIVE, [share(1)], item=953)]),
+        thing(957, 1, "Back Pay Order"),
+        npc(958, "Drill Corporal", drill),
+        # one of the server's own helpers, by its name: no pick
+        npc(959, "Bonus Controller", [script(C_GIVE, [share(1)], item=953)]),
+        # pays while an event is on that never is: no pick
+        npc(960, "Festival Herald", [script(C_GIVE, [{"type": A_INQ_EVENT, "message": "Festival"}], item=953), script(C_EVENT_OK, [share(1)], "Festival")]),
+        # the crier's script stamps the timer and asks whether it could, in one
+        npc(961, "Crier", [script(C_USE, [{"type": A_UPDATE, "message": "CrierWait"}]), script(C_QUEST_OK, [share(0.5, 1000000000)], "CrierWait")]),
+        # five permits in the pack (which are no part of the reward), then a hundred scales, ten or one; the
+        # timer is stamped and never asked about
+        npc(962, "Collector", [
+            script(C_GIVE, [owns(964, 5, "Permits")], item=963),
+            script(C_TEST_OK, [owns(963, 100, "Hundred")], "Permits"),
+            script(C_TEST_OK, [stamp("ScaleWait"), share(4, 1600000000)], "Hundred"),
+            script(C_TEST_NO, [owns(963, 10, "Ten")], "Hundred"),
+            script(C_TEST_OK, [stamp("ScaleWait"), share(0.4, 160000000)], "Ten"),
+            script(C_TEST_NO, [stamp("ScaleWait"), share(0.04, 16000000)], "Ten")]),
+        thing(963, 1, "Scale"),
+        thing(964, 1, "Permit"),
+        # the officer takes a badge from members of his own society, and stamps their member flag again
+        npc(965, "Hand Officer", [script(C_GIVE, [ask("CelestialHandMember")], item=966),
+                                  script(C_QUEST_OK, [stamp("CelestialHandMember"), share(0.2, 198157237)], "CelestialHandMember")]),
+        thing(966, 1, "Badge"),
+        # two bankers under one name: the first asks about your level, the bond's timer and a second timer,
+        # which it stamps as well; the other about the bond's timer and nothing else. What both ask and both
+        # stamp is the pick's, and the first one's level limits don't hold for the other.
+        npc(967, "Twin Banker", [
+            script(C_GIVE, [level(150, 250, "Mid")], item=969),
+            script(C_TEST_OK, [ask("BondWait")], "Mid"),
+            script(C_QUEST_NO, [ask("BondExtra")], "BondWait"),
+            script(C_QUEST_NO, [stamp("BondWait"), stamp("BondExtra"), share(0.5)], "BondExtra")]),
+        npc(968, "Twin Banker", [script(C_GIVE, [ask("BondWait")], item=969), script(C_QUEST_NO, [stamp("BondWait"), share(0.5)], "BondWait")]),
+        thing(969, 1, "Bond"),
+    ]
+    still = (1, 0, 0, 0, False)
+    spots = [940, 942, 943, 944, 945, 947, 949, 950, 952, 954, 958, 959, 960, 961, 962, 965, 967, 968]
+    inst = {0x7F7F: [(n + 1, wcid, 0x7F7F0019, 20 + 10 * n, 100, 10) + still for n, wcid in enumerate(spots)]}
+    row = lambda name, wait, most: {"name": name, "min_Delta": wait, "max_Solves": most, "message": name}
+    flags = {"medalwait": row("MedalWait", 72000, -1), "medalfirst": row("MedalFirst", 0, 1),
+             "drillwait": row("DrillWait", 72000, -1), "chorewait": row("ChoreWait", 72000, -1), "drillstarted": row("DrillStarted", 0, 1),
+             "firstdrillwait": row("FirstDrillWait", 72000, -1), "gamblecount": row("GambleCount", 0, -1),
+             "celestialhandmember": row("CelestialHandMember", 0, 1), "eldrytchwebmember": row("EldrytchWebMember", 0, 1),
+             "tokenwait": row("TokenWait", 604800, -1), "tokendaily": row("TokenDaily", 72000, -1), "crierwait": row("CrierWait", 72000, -1),
+             "scalewait": row("ScaleWait", 72000, -1), "bondwait": row("BondWait", 72000, -1), "bondextra": row("BondExtra", 72000, -1)}
+    return World({"weenies": dict((w["wcid"], w) for w in things), "quests": flags, "recipes": {}, "cook": {},
+                  "inst": inst, "links": {}, "enc": {}, "events": {}, "form": DATA_FORM})
+
+
+def selftest_xp():
+    # the sums, against numbers worked out by hand (2,367,524,267 experience points take a character from 250 to 251)
+    assert int(round(level_cost(250))) == 2367524267 and int(round(level_cost(1))) == 1003, (level_cost(250), level_cost(1))
+    assert level_cost(274) == level_cost(275) == level_cost(900) and level_cost(0) == level_cost(1)
+    assert int(round(level_cost(274))) == 3390451400 and level_cost(273) < level_cost(274)          # the last level is one to get through too
+    assert share_xp((0.5, 0, 0), 250) == 1183762133 and share_xp((0.5, 1000000000, 0), 250) == 1000000000
+    assert share_xp((0.5, 1000, 5000), 250) == 5000 and share_xp((0.0001, 0, 5000), 1) == 5000 and share_xp((4.0, 0, 0), 1) == 4014
+    assert award_of({"percent": 0.3, "max_64": None, "max": 7, "min_64": 0, "min": 9}) == (0.3, 7, 0)       # 0 is a value, None is none
+    assert award_of({"type": A_PROP_XP}) == (0, 0, 0)
+    # a pick's kind: (the awards, the timer, a once-flag, handed over) -> kind
+    kinds = [([(0.5, 0, 0)], 72000, False, False, "D"), ([(0.5, 0, 0)], 86400, False, False, "D"), ([(0.5, 0, 0)], 86401, False, False, "W"),
+             ([(0.5, 0, 0)], 604800, False, True, "W"), ([(0.5, 0, 0)], 604801, False, True, ""),
+             ([(0.25, 249999999, 0)], 72000, False, True, ""), ([(0.26, 250000000, 0)], 72000, True, True, "D"),
+             ([(0.01, 0, 0), (0.15, 0, 0)], 3600, False, False, "D"),                    # too little at 200, enough at the top
+             ([(0.2, 500000000, 0)], 3600, False, False, "D"), ([(0.2, 499999999, 0)], 3600, False, False, ""),     # ...to the point
+             ([(0.14, 0, 0)], 86400, False, False, ""), ([(0.15, 0, 0)], 604800, False, False, "W"), ([(0.14, 0, 0)], 604800, False, False, ""),
+             ([(0.2, 500000000, 0)], 604800, False, False, "W"), ([(0.2, 499999999, 0)], 604800, False, False, ""),
+             ([(1, 0, 0)], 0, False, True, "S"), ([(1, 0, 0)], 0, False, False, ""), ([(1, 3000000000, 0)], 0, False, True, "F"),
+             ([(0.06, 0, 0)], 0, False, True, "S"), ([(0.05, 0, 0)], 0, False, True, ""), ([(1, 0, 0)], 0, True, True, "O"),
+             ([(0.2, 100000000, 0)], 0, True, False, "O"), ([(0.2, 99999999, 0)], 0, True, True, ""),
+             ([(0.2, 100000000, 0)], 72000, True, False, ""),                            # once, and a timer that is not worth a daily: neither
+             ([(0.06, 0, 0)], 0, True, True, ""),                                        # once, and too little at 200: not one to farm either
+             ([(1, 200000000, 0)], 0, False, True, "F"), ([(1, 199999999, 0)], 0, False, True, ""), ([(1, 200000000, 0)], 0, False, False, "")]
+    for awards, timer, once, give, want in kinds:
+        assert xp_tier(awards, timer, once, give) == want, (awards, timer, once, give, want, xp_tier(awards, timer, once, give))
+    assert xp_label(["Old Medal"], ["A"]) == "Old Medal for A" and xp_label([], ["A", "B"]) == "A or B"
+    assert xp_label(["x", "y", "z"], ["A", "B", "C", "D"]) == "x or 2 others for A or 3 others"
+    assert xp_words(["Bea's Old_Fang (x2)", "old fang", "bearwait_0507", 7, "30% of a level in xp (at most 5,000) for the two"], "Fang for Bea") == "bearwait beas old two"
+    # the widest range of levels any way to a branch allows
+    assert xp_levels([200, 150], [0, 250]) == (150, 0) and xp_levels([200, 150], [260, 250]) == (150, 260) and xp_levels([0, 150], [250, 250]) == (0, 250)
+    assert xp_found_by(["A", "B"], ["x"], [{"open": ("o",), "stamp": ("s",), "held": ("h",), "quests": [{"name": "Q1"}, {"name": "Q2"}]},
+                                           {"open": (), "stamp": (), "held": (), "quests": []}]) == ["A", "B", "x", "o", "s", "h", "Q1", "Q2"]
+
+    world = toy_xp_world()
+    b = Builder(world, all_leaves(world))
+    quests = b.build()
+    picks = b.xp(quests)
+    seen = [(p["tier"], p["label"], p["timer"], p["give"], [world.name(i) for i in p["items"]], p["flags"]) for p in picks]
+    # by kind, and within a kind by what they pay at the top. Not among them: the clerk's form and the chore
+    # (too little), and what the thief, the controller, the festival's herald and the lost paymaster pay.
+    assert seen == [
+        ("D", "Bond for Twin Banker", 72000, True, ["Bond"], ["bondwait"]),
+        ("D", "Scale for Collector", 72000, True, ["Scale"], ["scalewait"]),
+        ("D", "Old Medal for Quartermaster or Second Quartermaster", 72000, True, ["Old Medal"], ["medalwait"]),
+        ("D", "Crier", 72000, False, [], ["crierwait"]),
+        ("D", "Drill Corporal or Drill Sergeant", 72000, False, [], ["drillwait", "firstdrillwait"]),
+        ("W", "Token for Mayor", 604800, True, ["Token"], ["tokendaily", "tokenwait"]),
+        ("S", "Back Pay Order or Pay Order for Paymaster", 0, True, ["Back Pay Order", "Pay Order"], []),
+        ("O", "Badge for Hand Officer", 0, True, ["Badge"], []),
+        ("O", "Shard for Hand Recruiter or Web Recruiter", 0, True, ["Shard"], []),
+        ("F", "Lucky Coin for Gambler", 0, True, ["Lucky Coin"], []),
+    ], seen
+    faces = lambda p: [(br["award"], br["need"], br["lo"], br["hi"], br["open"], br["stamp"], br["held"], sorted(q["name"] for q in br["quests"]))
+                       for br in p["branches"]]
+    bond, scale, medals, crier, drills, token, orders, badge, shard, coin = picks
+    # two bankers under one name: what both ask about and both stamp; the level limits of the one don't hold for the other
+    assert faces(bond) == [((0.5, 0, 0), 1, 0, 0, ("bondwait",), (), (), ["Bond for Twin Banker"])], faces(bond)
+    # how many of the thing each branch takes (the permits are another thing), and a timer that is stamped
+    # and never asked about: it is the pick's timer all the same
+    assert [f[:7] for f in faces(scale)] == [((4, 1600000000, 0), 100, 0, 0, (), ("scalewait",), ()), ((0.4, 160000000, 0), 10, 0, 0, (), ("scalewait",), ()),
+                                             ((0.04, 16000000, 0), 1, 0, 0, (), ("scalewait",), ())], faces(scale)
+    medal = ["Old Medal for Quartermaster", "Old Medal for Second Quartermaster"]
+    assert faces(medals) == [((0.6, 1200000000, 0), 1, 0, 0, ("medalfirst", "medalwait"), (), (), medal),
+                             ((0.5, 1000000000, 0), 1, 0, 0, ("medalwait",), (), ("medalfirst",), medal)], faces(medals)
+    # a script that stamps and asks in one: open while it can stamp
+    assert [f[:7] for f in faces(crier)] == [((0.5, 1000000000, 0), 0, 0, 0, ("crierwait",), (), ())], faces(crier)
+    # the two drills belong together (both go by the mark of the quest's start); the chore is the same NPCs'
+    # and no part of the pick. That the drill was started is asked of nobody: no branch stamps that mark.
+    assert [f[:7] for f in faces(drills)] == [((0.3, 400000000, 0), 0, 100, 0, ("drillwait",), (), ()),
+                                              ((0.2, 300000000, 0), 0, 100, 0, ("drillstarted", "firstdrillwait"), (), ())], faces(drills)
+    assert len(faces(drills)[0][7]) == 2 and all(name.startswith("Drill ") for name in faces(drills)[0][7]), faces(drills)
+    assert faces(token)[0][:7] == ((0.25, 0, 5), 1, 200, 0, ("tokendaily", "tokenwait"), (), ()), faces(token)
+    assert [f[:7] for f in faces(orders)] == [((1, 0, 0), 1, 0, 0, (), (), ())], faces(orders)
+    assert faces(orders)[0][7] == ["Back Pay Order for Paymaster", "Pay Order for Paymaster"], faces(orders)
+    # the officer's own society is the one he asks for: only the other one's members are turned away
+    assert [f[:7] for f in faces(badge)] == [((0.2, 198157237, 0), 1, 0, 0, ("eldrytchwebmember",), (), ())], faces(badge)
+    # either society's shard: a member of one is no longer taken by the other
+    assert [f[:7] for f in faces(shard)] == [((0.2, 198157237, 0), 1, 0, 0, ("celestialhandmember", "eldrytchwebmember"), (), ())], faces(shard)
+    # a flag that counts hand-ins, with no wait and no end, is nothing to go by; a share of nothing is no branch
+    assert [(f[0], f[4], f[5], f[6]) for f in faces(coin)] == [((1, 250000000, 0), (), (), ()), ((0.01, 250000000, 0), (), (), ())], faces(coin)
+    assert b.stats["picks of experience"] == 10
+    assert b.stats["rewards that are a share of a level, of which the picks are the best"] == 12       # with the chore and the clerk's form
+
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        out = os.path.join(tmp, "toy.tsv")
+        write(world, quests, out, "toy stamp", lambda text: None, b.common, picks)
+        with open(out, encoding="utf-8") as f:
+            lines = f.read().split("\n")
+        bare = os.path.join(tmp, "bare.tsv")
+        write(world, quests, bare, "toy stamp", lambda text: None, b.common)
+        with open(bare, encoding="utf-8") as f:
+            plain = f.read().split("\n")
+    assert lines[0] == "# WaypointMarker quests 4 | toy stamp" and "%d quests" % len(quests) in lines[1] and ", 10 picks of experience." in lines[1], lines[:2]
+    kinds = "".join(l[0] for l in lines if l and l[0] != "#")
+    assert re.match(r"F+(XB+){10}(OA*)+(QS+)+\Z", kinds), kinds         # the picks stand between the flags and the things
+    number = dict((l.split("\t")[2], l.split("\t")[1]) for l in lines if l.startswith("Q\t"))
+    ids = lambda *names: ",".join(str(n) for n in sorted(int(number[name]) for name in names))
+    rows = [l for l in lines if l[:2] in ("X\t", "B\t")]
+    assert len(rows) == 25, len(rows)
+    assert rows[:2] == ["X\tD\t72000\tg\t969:Bond\tbondwait\tBond for Twin Banker\tbondwait",
+                        "B\t0.5\t0\t0\t1\t0\t0\tbondwait\t\t\t" + ids("Bond for Twin Banker")], rows[:2]
+    assert rows[2:4] == ["X\tD\t72000\tg\t963:Scale\tscalewait\tScale for Collector\tscalewait",
+                         "B\t4\t1600000000\t0\t100\t0\t0\t\tscalewait\t\t" + ids("Scale for Collector")], rows[2:4]
+    assert rows[6:9] == [
+        "X\tD\t72000\tg\t941:Old Medal\tmedalwait\tOld Medal for Quartermaster or Second Quartermaster\tmedalfirst medalwait",
+        "B\t0.6\t1200000000\t0\t1\t0\t0\tmedalfirst,medalwait\t\t\t" + ids(*medal),
+        "B\t0.5\t1000000000\t0\t1\t0\t0\tmedalwait\t\tmedalfirst\t" + ids(*medal)], rows[6:9]
+    assert rows[9] == "X\tD\t72000\tt\t\tcrierwait\tCrier\tcrierwait" and rows[10].startswith("B\t0.5\t1000000000\t0\t0\t0\t0\tcrierwait\t\t\t"), rows[9:11]
+    # found by its flags, and by the words of the quests that lead to it less the ones its name has
+    assert rows[11] == "X\tD\t72000\tt\t\tdrillwait,firstdrillwait\tDrill Corporal or Drill Sergeant\tdrillstarted drillwait firstdrillwait", rows[11]
+    assert rows[12].split("\t")[:10] == ["B", "0.3", "400000000", "0", "0", "100", "0", "drillwait", "", ""], rows[12]
+    assert rows[14] == "X\tW\t604800\tg\t955:Token\ttokendaily,tokenwait\tToken for Mayor\ttokendaily tokenwait" \
+        and rows[15] == "B\t0.25\t0\t5\t1\t200\t0\ttokendaily,tokenwait\t\t\t" + ids("Token for Mayor"), rows[14:16]
+    assert rows[16] == "X\tS\t0\tg\t957:Back Pay Order;953:Pay Order\t\tBack Pay Order or Pay Order for Paymaster\t", rows[16]
+    assert rows[17] == "B\t1\t0\t0\t1\t0\t0\t\t\t\t" + ids("Back Pay Order for Paymaster", "Pay Order for Paymaster"), rows[17]
+    assert rows[22:] == ["X\tF\t0\tg\t946:Lucky Coin\t\tLucky Coin for Gambler\t", "B\t1\t250000000\t0\t1\t0\t0\t\t\t\t" + ids("Lucky Coin for Gambler"),
+                         "B\t0.01\t250000000\t0\t1\t0\t0\t\t\t\t" + ids("Lucky Coin for Gambler")], rows[22:]
+    # without the picks the rest of the table is the same, line for line
+    assert [l for l in lines[2:] if l[:2] not in ("X\t", "B\t")] == plain[2:] and ", 0 picks of experience." in plain[1]
+
+
 def selftest():
     text = ("INSERT INTO `weenie` (`class_Id`, `class_Name`, `type`, `last_Modified`)\n"
             "VALUES (900, 'test-npc', 10, '2005-02-09 10:00:00') /* Creature */;\n"
@@ -2481,6 +3017,7 @@ def selftest():
     assert heard == [(True, "Told to you alone, in chat."), (False, "Shown to you alone, in chat."),
                      (False, "Said aloud for all to hear.")], heard
     selftest_by_hand()
+    selftest_xp()
     print("selftest ok")
 
 
@@ -2529,7 +3066,11 @@ def main():
     say("%d ways through %d scripts, %d quests in %.0f s, %d of them written down by hand (%s)"
         % (len(leaves), sum(1 for w in world.W.values() if w["emotes"]), len(quests), time.time() - t0,
            builder.stats["quests written down by hand"], os.path.basename(hand_path)))
-    write(world, quests, out_path, stamp, say, builder.common)
+    picks = builder.xp(quests)
+    say("%d picks of experience (%s), out of %d rewards that are a share of a level"
+        % (len(picks), ", ".join("%s %d" % (k, sum(1 for p in picks if p["tier"] == k)) for k in "DWSOF"),
+           builder.stats["rewards that are a share of a level, of which the picks are the best"]))
+    write(world, quests, out_path, stamp, say, builder.common, picks)
     if flags_out:
         with open(flags_out, "w", encoding="utf-8", newline="\n") as f:
             for key in sorted(world.Q):
