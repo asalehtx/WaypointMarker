@@ -78,6 +78,20 @@
       </control>
     </page>
 
+    <page label="XP">
+      <control progid="DecalControls.FixedLayout" clipped="">
+        <control progid="DecalControls.StaticText" name="lblXpHint" left="8" top="8" width="430" height="16" text="Best XP for your level on top. Click Go to start, or a quest name for details." />
+        <control progid="DecalControls.PushButton" name="btnXpRefresh" left="444" top="5" width="68" height="20" text="Refresh" />
+        <control progid="DecalControls.List" name="lstXp" left="8" top="30" width="504" height="262">
+          <column progid="DecalControls.TextColumn" name="colXpName" fixedwidth="307" />
+          <column progid="DecalControls.TextColumn" name="colXpAmount" fixedwidth="48" />
+          <column progid="DecalControls.TextColumn" name="colXpStatus" fixedwidth="72" />
+          <column progid="DecalControls.TextColumn" name="colXpGo" fixedwidth="34" />
+        </control>
+        <control progid="DecalControls.StaticText" name="lblXp" left="8" top="296" width="504" height="16" text="" />
+      </control>
+    </page>
+
     <page label="Options">
       <control progid="DecalControls.FixedLayout" clipped="">
         <control progid="DecalControls.CheckBox" name="chkIcon" left="8" top="8" width="110" height="18" text="Quest icon:" checked="true" />

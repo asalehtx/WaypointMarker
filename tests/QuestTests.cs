@@ -2917,7 +2917,7 @@ public static partial class Tests
         Check("thousands of quests", q.All.Count > 7000 && q.All.Count < 12000, q.All.Count.ToString());
         Check("read in a moment", ms < 5000, ms.ToString("0") + " ms");
         Console.WriteLine("  quest table: " + q.All.Count + " quests read in " + ms.ToString("0") + " ms");
-        Check("stamped with the database it came from", q.Stamp.StartsWith("WaypointMarker quests 3 | ACE-World-16PY", StringComparison.Ordinal), q.Stamp);
+        Check("stamped with the database it came from", q.Stamp.StartsWith("WaypointMarker quests 4 | ACE-World-16PY", StringComparison.Ordinal), q.Stamp);
         // 1.7: the rows at its head say which quest flags belong to which quests. Read alone, for the tracker.
         QuestTies ties;
         t0 = DateTime.UtcNow;

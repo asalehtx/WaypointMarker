@@ -1,6 +1,22 @@
 # Changelog
 
-Version 1.8 is the first public release (December 1, 2026). 1.12 and 1.12.1 are the second and the third (both December 2, 2026). The versions between 1.8 and 1.12 (1.9 to 1.11) and the ones before 1.8 were private test builds. They are listed so the history of the code makes sense.
+Version 1.8 is the first public release (December 1, 2026). 1.12, 1.12.1 and 1.13 are the second, the third and the fourth (all three December 2, 2026). The versions between 1.8 and 1.12 (1.9 to 1.11) and the ones before 1.8 were private test builds. They are listed so the history of the code makes sense.
+
+## 1.13
+
+Fourth public release. The plugin now knows the rewards that are a share of a level, and says which of them are the best for yours.
+
+- **The best experience for your level.** Some rewards are a share of the level you are on ("30% of what your next level takes, at most 1,017,135,420"), so they grow with you. The quest table now lists the 54 best of them, the picks: 31 dailies, 1 weekly, 5 that are worth saving for the top levels, 8 that pay once, and 9 hand-ins with no timer.
+- **`/wp xp`** lists the picks that are open to you, with what each pays at your level, the best first. Each line is a link: click it, or type `/wp xp 2`, and the pick's quest starts. `/wp xp all` lists every one, also the ones on a timer, done, or not for your level. `/wp xp <text>` finds one by its name, its NPCs, its things or its flags.
+- **A new XP tab in the window** has the same list, kept up to date while it is open: the pick, what it pays, where it stands (Ready, In pack, "in 19h 0m", Once, No timer, Save for 274) and **Go**, which starts the quest. Green rows are a timer that is off, or a hand-in you carry. A click on the name says in chat what the pick is. The tab has a Refresh button, which is the tracker's.
+- **A star on the tracker's timers.** On the Timed tab, a timer that one of the picks starts has "*" in front and the figure after its name: "* Wait time to receive rewards for Aerbax Citadel, 400M".
+- What is open goes by your level, your quest list (the tracker's) and your pack. The first time often pays more than the times after, and a hundred of a thing more than ten: the list has what is open to you now. Where the table can't tell which of several rewards the server will pick, it says "147M+", in chat "147M to 344M".
+- With the thing in your pack, the quest starts at its last step: the way to the NPC.
+- **`/wp xp hide <text>`** takes picks off your list and off the tracker's stars, `/wp xp show <text>` (or `show all`) brings them back. **`/wp xp bonus <percent>`** counts that much on top of every figure. Both are for what a server does differently: the table is the stock game's, and a server may have changed a reward, a timer or a level limit, switched a quest off, or added to all quest experience. Both are kept per character.
+- The quest table has two new kinds of rows for this, right after the flag rows at its head, and is version 4. The quests themselves are as in 1.12.
+- For this the plugin reads your level and Decal's list of what is in your pack, as it did for the icons over NPCs. It selects nothing and sends nothing. The only thing it sends is still `/myquests`, on a click on a Refresh button.
+
+Release file `WaypointMarker.dll`: 1,256,448 bytes, SHA-256 `1ef52f774c41b40954312629b20bbc5c1c244e82cd1228b7cd385867c2e2838c`.
 
 ## 1.12.1
 

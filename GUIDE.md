@@ -1,9 +1,10 @@
 # WaypointMarker guide
 
-The details behind [README.md](README.md): how quests, the quest tracker, the marker and the routes work, what they go by, and where they stop.
+The details behind [README.md](README.md): how quests, the quest tracker, the XP list, the marker and the routes work, what they go by, and where they stop.
 
 - [Quests, start to finish](#quests-start-to-finish)
 - [The quest tracker](#the-quest-tracker)
+- [The best experience for your level](#the-best-experience-for-your-level)
 - [Refresh, and the one thing this plugin sends](#refresh-and-the-one-thing-this-plugin-sends)
 - [How the marker behaves](#how-the-marker-behaves)
 - [The fast way](#the-fast-way)
@@ -278,9 +279,115 @@ A row is called by the server's description of the flag, without the "Player has
 
 Some flags don't count anything: the server keeps one bit in them for each thing you have done, and their "limit" is every bit set. Those rows read "4 of 21": marks set, of marks there are. A click on the row says the server's own number too. A counter whose limit is in the millions reads "Counting, 3 times".
 
+## The best experience for your level
+
+Some rewards are not a fixed number but a share of the level you are on: "30% of what your next level takes, at most 1,017,135,420". They grow with you, so at a high level the best of them are the best experience there is. The plugin has a list of them, the picks, and shows what each one pays at your level: the ones open to you first, the best first.
+
+```
+/wp xp
+[WP] Best XP at level 250: 51 open, 1 on a timer.
+[WP] 1. Arbitrator's Augmentation Token for Master Arbitrator: 2.37B. No
+timer. Save it for 274.
+[WP] 2. Experience Certificate for Agent Dravos or Agent of the Arcanum:
+2.37B. No timer. Save it for 274.
+[WP] 3. Experience Orders for Royal Guard: 2.37B. No timer. Save it for 274.
+[WP] 4. Monouga Experiment Log for Corporal Liao Chen: 947M. Ready.
+ ... (eight in all)
+[WP] 43 more open. Next off its timer: Shade of Antemy in 19h 0m. Click one,
+or /wp xp 1. /wp xp all lists every one.
+```
+
+The window's XP tab has the same list, kept up to date while the tab is open: the pick, what it pays, where it stands, and **Go**.
+
+A pick is named after what you do for it: "Shade of Antemy" is a talk with that NPC, "Corrupted Essence for Francois di Terli or 2 others" is a thing you hand in, at any of three NPCs.
+
+### What it goes by
+
+Three things the plugin has anyway. Nothing is asked of the server for it.
+
+- **Your level,** as Decal has it.
+- **Your quest list,** the tracker's: what `/myquests` last printed. It says which timers run and what you have done for good. With no list yet, every pick looks open, and the list says so: click Refresh.
+- **Your pack,** as Decal has it, read every few seconds while the XP tab is open.
+
+### Where a pick stands
+
+```
+Ready          on a timer, and the timer is off. Green.
+In pack        you carry what it takes. Green: go hand it in.
+in 19h 0m      on its timer for that long. These come last, the soonest first.
+Once           it pays one time (or the first time pays more: see below).
+No timer       hand in as many as you get.
+Save for 274   no timer, and it pays more the higher your level, all the way
+               up. One to keep until then.
+```
+
+Not on the list: what is done for good on this character, what is not for your level yet (or not any more), and what you hid. `/wp xp all` lists those too, each with the reason.
+
+### What it pays
+
+The figure is the server's own sum: the share, times what your level takes, held to the reward's bounds. "1.18B" is 1.18 billion, "344M" is 344 million.
+
+- **The first time often pays more.** Roderick's trinket is 30% the first time and 20% after. The list has the one that is open to you now, going by the flags on your quest list.
+- **A hundred of a thing pay more than ten.** With none in your pack, the figure is what the full hand-in pays. With some in your pack, it is what that many get you now.
+- **"147M+", in chat "147M to 344M":** the table can't tell which of several rewards the server will pick. That happens where the server keeps no flag your list could show for a first time, where a reward goes by how far you got (the Colosseum's rooms), and where it is the luck of the draw (the Gamesmasters). Such a pick is sorted by the lower figure.
+- **`/wp xp bonus 12`** counts 12% on top of every figure, here and on the tracker's stars. It is for whatever your server or your character adds to all quest experience: the plugin can see neither. `/wp xp bonus 0` takes it off.
+
+### Go, and a click on the name
+
+**Go** starts the pick's quest in the plugin, the way `/wp quest` starts one: one line that says what the pick is, then the steps in chat and the marker on the step. In chat, a click on a line of `/wp xp` does the same, and so does `/wp xp 3` or `/wp xp shade`.
+
+```
+[WP] Shade of Antemy: 50% of a level (at most 1,695,225,700). Again after
+20 hours. At level 250: 1.18B, in 19h 0m.
+```
+
+- A click on the pick's name (anywhere but on Go) says only that line.
+- With the thing in your pack, the quest starts at its last step: the way to the NPC.
+- Where several quests lead to one pick (the same hand-in at three NPCs, any of twenty shards for one reward), they are listed for you to choose, the ones with the fewest steps first. If you carry one of the things, only its quests are listed.
+- A pick on its timer can be started all the same: some have a long way to go.
+- `/wp xp <text>` finds a pick by its name, and failing that by its NPCs, its things, its flags and the names of its quests: `/wp xp colosseum` finds the Master Arbitrator's.
+
+The plugin still presses nothing in the game. Talking to the NPC and handing things over is yours.
+
+### The star on the tracker
+
+On the Tracker tab, a timer that one of the picks starts has a star in front and what the pick pays at your level after its name:
+
+```
+* Wait time to receive rewards for Aerbax Citadel, 400M   On timer   19h 0m
+```
+
+The figure is what that timer's own reward is worth to you, whatever is in your pack today. It moves when your level does.
+
+### Which rewards are on the list
+
+The table has 326 rewards that are a share of a level. 54 of them are picks, in five kinds:
+
+```
+31 dailies    a timer of a day or less; at least 250 million at level 200,
+              or 500 million at the top level
+ 1 weekly     a timer of up to a week; at least 500 million at the top level
+ 5 to save    a thing to hand in, no timer, and it grows with you to the top
+              levels; at least 200 million there
+ 8 once       no timer, and a flag that can be had one time holds it back
+              after; at least 100 million at level 200
+ 9 to farm    a thing to hand in, no timer; at least 200 million at the top
+              level. The thing itself may be rare.
+```
+
+One thing handed to several NPCs for the same reward on the same timer is one pick. So are several things one NPC takes for the same reward.
+
+### It is the stock game's list
+
+- **A server may have changed a reward, a timer or a level limit, or switched a quest off.** The plugin can't know. `/wp xp hide certificate` takes every pick with that word in its name off your list and off the tracker's stars; `/wp xp show certificate` or `/wp xp show all` brings them back, and `/wp xp hide` alone says what is hidden. A hidden pick is off the lists, not out of reach: `/wp xp all` still has it, marked as hidden, and asked for by its name (`/wp xp certificate`) it is started like any other, with a word that it is hidden. Hidden picks and the bonus are kept per character.
+- **A server's own quests are not in it.**
+- **"Ready" is as good as your quest list.** Hand something in and the pick shows as open until the next Refresh. The line under the list says how old the quest list is.
+- **Some picks ask for more than the list can see:** a society rank, a quest already under way, a group. The pick's quest names the steps the table knows.
+- The figures use a formula for what a level takes that is within a few points of the game's own table.
+
 ## Refresh, and the one thing this plugin sends
 
-A click on Refresh (or `/wp tracker refresh`) sends `/myquests`, once. The answer is kept out of your chat window, because the tracker shows it. A second click while the answer is on its way sends nothing more.
+A click on Refresh (or `/wp tracker refresh`) sends `/myquests`, once. The answer is kept out of your chat window, because the tracker shows it. A second click while the answer is on its way sends nothing more. The XP tab has the same button, because its list goes by the same quest list.
 
 That is all the plugin ever sends. Nothing at login, nothing on a timer, nothing without your click, and never anything but `/myquests`.
 
@@ -348,6 +455,9 @@ Inside a dungeon the marker points straight at the spot, through the walls. The 
       chests, portals and things on the ground, with 11,334 places for them.
       For 13,344 steps the table has a piece of what the game says when the
       step goes through.
+   54 picks of experience in 90 branches (the first time or a later one, a
+      hundred of a thing or ten), out of 326 rewards that are a share of a
+      level
 ```
 
 This comes from the ACE world database (ACE-World-16PY plus its patches up to October 2026), the same data stock ACE servers run on. Things to know:
@@ -357,7 +467,7 @@ This comes from the ACE world database (ACE-World-16PY plus its patches up to Oc
 - NPCs the server only spawns during an event (holidays, story events) are left out of the place table. For quests, an event that some script in the game can start (a lever that calls a boss) counts as possible.
 - Town criers, collectors and a few others are spawned by the server near a fixed spot. They're listed at that spot and may stand a step or two away.
 
-The quest table is 680 KB of the 1.1 MB DLL. It is only read the first time you ask for a quest or click a tracker button, which takes a moment (about a quarter of a second on the PC it was measured on). The tracker reads only the table's first lines when it makes its lists, which is quick.
+The quest table is 690 KB of the 1.3 MB DLL. It is only read the first time you ask for a quest or click a button that starts one, which takes a moment (about a quarter of a second on the PC it was measured on). The tracker and the XP list read only the table's first lines when they make their lists, which is quick.
 
 ## If something's wrong
 
@@ -366,6 +476,7 @@ The quest table is 680 KB of the 1.1 MB DLL. It is only read the first time you 
 - If the route code itself ever trips over something, it switches itself off, says so once, and the marker carries on without routes. `/wp status` then starts its routes line with "Routes: off after an error". A new waypoint, any setting change or `/wp route on` makes it try again.
 - If the quest table can't be read out of the DLL, `/wp quest` says so and everything else works as before.
 - If the tracker stays empty: `/wp status` has a "Tracker:" line that says whether a list was ever read and whether the server refused. The server's own answer to `/myquests` in your chat window says the rest.
+- If the XP list shows a pick as open that you did today: Refresh. If it shows one your server doesn't have, or a figure your server doesn't pay: `/wp xp hide` and `/wp xp bonus` are for that, and an issue that says which pick helps. `/wp status` has an "XP picks:" line with how many are on record, how many you hid and the bonus.
 - If an NPC you expect a "!" over has none: `/wp status` has an "NPCs around you:" line. Is your level within what the quest asks for? Does the Tracker tab show the quest's timer still running, or its kill task under way? Refresh brings the list up to date. If the line says the NPCs aren't looked for after an error, `/wp npcs on` tries again.
 - If monsters around you have no diamond on a kill step: `/wp status` says on its quest line how many have one and within how many meters, and has a "Monster diamonds:" line when Decal couldn't make one. A diamond that fails three times in a row is left off until the marker's parts are all made anew: after a portal, or after `/wp clear` and then `/wp quest`.
 

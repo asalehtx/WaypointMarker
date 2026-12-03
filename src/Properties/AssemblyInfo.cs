@@ -10,6 +10,6 @@ using System.Runtime.InteropServices;
 // what Windows shows under Properties > Details, and what stays there in a changed version (NOTICE.md, "Additional terms")
 [assembly: AssemblyCompany("asalehtx")]
 [assembly: AssemblyCopyright("Copyright (C) 2026 asalehtx. GNU AGPL v3. https://github.com/asalehtx/WaypointMarker")]
-[assembly: AssemblyVersion("1.12.1.0")]
-[assembly: AssemblyFileVersion("1.12.1.0")]
+[assembly: AssemblyVersion("1.13.0.0")]
+[assembly: AssemblyFileVersion("1.13.0.0")]
 [assembly: ComVisible(false)]

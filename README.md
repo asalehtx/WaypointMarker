@@ -2,7 +2,7 @@
 
 A Decal plugin for Asheron's Call that floats a 3D marker over where you need to go: a quest icon over the target, its name and the distance, and an arrow over your own head that points the way.
 
-Type a name and it knows the place. When the place is far away, it shows the fast way there by portal and recall. Pick a quest and it walks you through it, step by step. Its window lists your own quest timers and kill tasks.
+Type a name and it knows the place. When the place is far away, it shows the fast way there by portal and recall. Pick a quest and it walks you through it, step by step. Its window lists your own quest timers and kill tasks, and the rewards that pay the most experience at your level.
 
 It shows you things, and that is all it does. It never moves your character, never presses a key and never casts a spell.
 
@@ -24,6 +24,7 @@ WaypointMarker is its own project. It is not part of ACE, and the ACE team has n
 - **Walks you through quests.** `/wp quest polar ursuin` finds the quest, lists its steps, and moves the marker from step to step as you do them. The marker says what stands under it: "!" over the NPC who has the quest for you, "?" over the NPC who waits for you to come back, and a diamond with no icon over monsters and things. On a step that has you kill something, the marker goes on the nearest one in sight, and every other one within reach gets a diamond of its own.
 - **Shows who has a quest for you.** Every NPC around you with a quest you can take right now gets a "!" over its head. An NPC who waits for something you have (an item in your pack, a finished kill task) gets a "?". Both are yellow when the quest is about your level, green when it is somewhat below you, gray when it is far below you. The diamonds of the quest you follow have the same three colors.
 - **Tracks your quests.** The Tracker tab lists your own quest flags the way the server reports them: timers that are still running and for how long, kill tasks and their counts, and what you have done for good. A quest that is ready again has a **Restart** button, a finished kill task has **Hand in**, and a kill task you are on has **Waypoint**, which marks where its monsters are.
+- **Lists the best experience for your level.** Some rewards are a share of the level you are on, so they grow with you. `/wp xp` and the XP tab list the best of them with what each pays at your level: the ones open to you first, the best first. **Go** starts the quest. On the Tracker tab, a timer that belongs to one of them has a star and the figure.
 
 [GUIDE.md](GUIDE.md) has the details. [CHANGELOG.md](CHANGELOG.md) has what each version added.
 
@@ -33,10 +34,11 @@ WaypointMarker is not tied to one server. It is a Decal plugin, so it runs where
 
 Settings, saved places and learned portals are kept per server and per character, so several servers and several characters don't mix.
 
-Two things depend on the server:
+Three things depend on the server:
 
 - **What it knows out of the box is the stock ACE world.** A server's own NPCs, portals and quests are not in its tables. Mark such an NPC once with `/wp sel`, keep it with `/wp save`, and it's yours from then on. A server's own portals are learned as you walk through them.
 - **The quest tracker reads what the server prints for `/myquests`.** Where a server has that command switched off, the Tracker tab says so, and everything else works as usual.
+- **The XP list has the stock rewards.** A server that changed a reward, a timer or a level limit, or switched a quest off, pays what it pays. `/wp xp hide <text>` takes a pick off your list, and `/wp xp bonus <percent>` adds what your server or your character adds to all quest experience.
 
 It has been run in the game on an ACE server. Routes, quest steps and the tracker go by ACE's wording in chat.
 
@@ -66,15 +68,16 @@ To upgrade: close the game, put the new `WaypointMarker.dll` over the old one, s
 /wp quest next           this step is done, on to the next
 
 /wp tracker              your quest timers and kill tasks, in short
+/wp xp                   the best experience for your level
 /wp help                 everything else
 ```
 
-The window (a "Waypoint" entry in Decal's bar, or in Virindi's) has the same things on four tabs: Main, Quests, Tracker and Options.
+The window (a "Waypoint" entry in Decal's bar, or in Virindi's) has the same things on five tabs: Main, Quests, Tracker, XP and Options.
 
 ## What it does to your game, and what it doesn't
 
 - It never moves your character, never presses a key and casts nothing.
-- **It sends one thing to the server, and only when you click for it:** the chat command `/myquests`, once, when you click the tracker's Refresh (or type `/wp tracker refresh`). Nothing at login, nothing on a timer, nothing else, ever. Untick "Quest tracker: Refresh sends /myquests for me" on the Options tab (or `/wp tracker send off`) and it sends nothing at all.
+- **It sends one thing to the server, and only when you click for it:** the chat command `/myquests`, once, when you click Refresh on the Tracker tab or on the XP tab (or type `/wp tracker refresh`). Nothing at login, nothing on a timer, nothing else, ever. Untick "Quest tracker: Refresh sends /myquests for me" on the Options tab (or `/wp tracker send off`) and it sends nothing at all.
 - It reads what the game shows you anyway: the chat lines going by, which spells you start casting, the portals, the NPCs and (on a step that has you kill something) the monsters Decal sees around you, and what Decal says is in your pack. Your chat is never changed. The only thing kept out of it is the answer to a `/myquests` the plugin sent itself, because the tracker shows that.
 - It reads where the game's camera is from the client's own memory: one pointer and 256 bytes, read only. That is how the marker stands flat to your screen at any zoom. `/wp camera off` turns the reading off, and the marker then works without it.
 - It draws with Decal's D3DService, the same service other plugins draw with.
@@ -117,6 +120,18 @@ The window (a "Waypoint" entry in Decal's bar, or in Virindi's) has the same thi
 /wp tracker clear          forget the list (Refresh or /myquests brings it back)
 /myquests                  not the plugin's command but the server's: it prints
                            your quest flags, and the tracker reads them
+
+/wp xp                     the best experience for your level: the rewards that
+                           are a share of a level, the ones open to you first,
+                           the best first. Click one, or /wp xp 2, to start it
+/wp xp all                 every one: also on a timer, done, not for your level
+/wp xp <text>              one by its name. One match starts; several are listed
+/wp xp hide <text>         take picks off your list (ones your server has
+                           switched off, say). /wp xp hide alone: what is hidden
+/wp xp show <text> | all   bring them back
+/wp xp bonus <percent>     count that much on top of every figure: for what your
+                           server or your character adds to all quest
+                           experience. 0 = nothing (as it comes)
 
 /wp save [name]            keep the marked spot under a name
 /wp forget <name>          drop a saved place
@@ -172,7 +187,8 @@ The window (a "Waypoint" entry in Decal's bar, or in Virindi's) has the same thi
 
 - **Main:** what's marked and how far, Mark selected / Mark here / Clear, a search box and a list. Click a row to mark it. On a route, the second line names the step: "1 of 3: Portal to Town Network, 86 m north".
 - **Quests:** the quest and the step you're on, Back / Next / Steps / Resume / Clear, a search box, and a list of quests with their level and number of steps. Click a row to start it.
-- **Tracker:** a search box and Refresh, then three tabs (Timed, KillTask, Once) with a list each: name, status, and time left or count. Green rows are the ones with something to do. Where the plugin knows the quest, such a row ends in a gold word: Restart, Hand in or Waypoint. Click that to start the quest. Click anywhere else on a row for its details in chat.
+- **Tracker:** a search box and Refresh, then three tabs (Timed, KillTask, Once) with a list each: name, status, and time left or count. Green rows are the ones with something to do. Where the plugin knows the quest, such a row ends in a gold word: Restart, Hand in or Waypoint. Click that to start the quest. Click anywhere else on a row for its details in chat. A timer with "*" in front belongs to one of the XP tab's picks, and the figure after its name is what that pays at your level.
+- **XP:** the best experience for your level: the pick, what it pays at your level, where it stands (Ready, In pack, "in 19h 0m", Once, No timer, Save for 274) and Go. Green rows are a timer that is off, or a hand-in you carry. Go starts the quest. A click on the name says in chat what the pick is. Refresh is the tracker's: the list goes by your quest list.
 - **Options:** the same switches as the commands, Smaller / Bigger, "Show test row", "Status in chat", and the box that lets Refresh send `/myquests`.
 
 ## What it knows
@@ -186,6 +202,8 @@ The window (a "Waypoint" entry in Decal's bar, or in Virindi's) has the same thi
 1,755 dungeons, 1,014 of them by name; a way in on record for 746
 8,173 quests in 25,261 steps, with 11,334 places for them
 2,405 of the server's quest flags tied to their quests
+   54 picks of experience: the best of the 326 rewards that are a share
+      of a level
 ```
 
 All of it is worked out by program from the ACE world database (ACE-World-16PY plus its patches up to October 2026), the data stock ACE servers run on. So:
@@ -193,7 +211,7 @@ All of it is worked out by program from the ACE world database (ACE-World-16PY p
 - It is stock Asheron's Call. A server's own additions and changes aren't in it.
 - The quests are a program's reading of the data, not a walkthrough somebody wrote. It knows who, what and where. It doesn't know how to get through a dungeon, which lever opens which door, or that a boss needs a group.
 - One quest has the order of its steps written down by hand: Dark Isle Flagging, which ends in a quest flag and not in a reward, so the program can't find it by itself. What its steps name and where those things stand is from the same data, and checked against it.
-- Rewards and timers are the stock numbers. A server may have changed them.
+- Rewards and timers are the stock numbers. A server may have changed them. That goes for the XP list most of all: `/wp xp hide` and `/wp xp bonus` are there for it.
 
 ## Files it writes
 
@@ -225,12 +243,13 @@ tests/run_all.sh 10    builds it and runs every offline check, ten runs in a row
 
 The DLL targets the .NET 2.0 runtime (AnyCPU) and is built against Decal.Adapter 2.9.7.5 and VirindiViewService 1.0.0.47, so it loads on Decal 2.9.7.x and 2.9.8.x. The build is deterministic: the same source gives the same DLL, byte for byte. [deps/README.md](deps/README.md) says what the scripts need and where they look for it.
 
-The tests run without the game: about 2,150 checks of the logic against a fake game, about 500 of the plugin's own code against a stand-in Decal, a check of the built DLL (every Decal and Virindi call it makes exists in the real DLLs, and the only thing it can make the game send is `/myquests`), and a rebuild of both tables from the ACE database that must match the shipped ones byte for byte.
+The tests run without the game: about 2,750 checks of the logic against a fake game, about 640 of the plugin's own code against a stand-in Decal, a check of the built DLL (every Decal and Virindi call it makes exists in the real DLLs, and the only thing it can make the game send is `/myquests`), and a rebuild of both tables from the ACE database that must match the shipped ones byte for byte.
 
 ```
 src/      the plugin (Engine.cs is the logic, EngineQuests.cs the quests,
-          EngineTracker.cs and Tracker.cs the quest tracker, Route.cs the routes,
-          DecalDrawer.cs draws, Camera.cs reads the camera, MainView.cs is the window)
+          EngineTracker.cs and Tracker.cs the quest tracker, EngineXp.cs and
+          Xp.cs the XP list, Route.cs the routes, DecalDrawer.cs draws,
+          Camera.cs reads the camera, MainView.cs is the window)
 res/      the window layout, the nine pictures, the place table, the quest table
 tools/    build_places.py and build_quests.py make the tables from the ACE
           database (quests_by_hand.txt lists the quests whose steps are put in

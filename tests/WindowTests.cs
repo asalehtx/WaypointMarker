@@ -256,7 +256,7 @@ public static partial class Tests
             && Named(all, "btnQuestStop").Name == "" && Named(all, "btnClear").Text == "Clear");
 
         // 1.6: the quest tracker's page: a search box and Refresh, a notebook of three tabs with a list each, a line below
-        Check("the window's tabs: Main, Quests, Tracker, Options", string.Join(" ", tabs.ToArray()) == "Main Quests Tracker Options", string.Join(" ", tabs.ToArray()));
+        Check("the window's tabs: Main, Quests, Tracker, XP, Options", string.Join(" ", tabs.ToArray()) == "Main Quests Tracker XP Options", string.Join(" ", tabs.ToArray()));
         Ctl nb = Named(all, "nbTrack"), find = Named(all, "txtTrack"), refresh = Named(all, "btnTrackRefresh"), line = Named(all, "lblTrack");
         Check("the tracker's notebook stands on the Tracker page, as wide as the lists", nb.Kind == "Notebook" && nb.Page == "Tracker" && nb.Book == null
             && nb.Left == 8 && nb.Width == WindowLayout.Inner);
@@ -291,6 +291,24 @@ public static partial class Tests
         foreach (string l in File.ReadAllLines(path))
             if (l.IndexOf("name=\"chkTrackSend\"", StringComparison.Ordinal) >= 0 && l.IndexOf("checked=\"true\"", StringComparison.Ordinal) >= 0) ticked++;
         Check("...and it starts out ticked, as the setting does", ticked == 1 && new Settings().TrackSend);
+
+        // 1.13: the XP page: a line that says what the list is, a Refresh of its own, the list, and a line under it
+        Ctl xp = Named(all, "lstXp"), xpHint = Named(all, "lblXpHint"), xpRefresh = Named(all, "btnXpRefresh"), xpLine = Named(all, "lblXp");
+        Check("the XP page stands between Tracker and Options", tabs.IndexOf("XP") == tabs.IndexOf("Tracker") + 1 && tabs.IndexOf("Options") == tabs.IndexOf("XP") + 1);
+        Check("its list: the pick, what it pays, where it stands, the button; as wide as the other lists, clear of the scroll bar", xp.Kind == "List" && xp.Page == "XP" && xp.Book == null
+            && xp.Left == 8 && xp.Width == WindowLayout.Inner && xp.Height >= 200
+            && Same(xp.Columns, WindowLayout.ColXp, WindowLayout.ColXpAmount, WindowLayout.ColXpStatus, WindowLayout.ColXpGo) && WindowLayout.ListNeeds(xp.Columns.ToArray()) <= xp.Width,
+            string.Join("+", xp.Columns.ConvertAll<string>(delegate(int c) { return c.ToString(); }).ToArray()));
+        Check("the button's column is the one the engine takes clicks in", xp.Columns.Count == Engine.XpGoColumn + 1);
+        Check("the line over it and Refresh sit side by side", xpHint.Kind == "StaticText" && xpRefresh.Kind == "PushButton" && xpHint.Page == "XP" && xpRefresh.Page == "XP"
+            && xpHint.Left == 8 && xpHint.Left + xpHint.Width <= xpRefresh.Left && xpHint.Top + xpHint.Height <= xp.Top && xpRefresh.Top + xpRefresh.Height <= xp.Top
+            && xpRefresh.Text == "Refresh" && xpRefresh.Left == refresh.Left && xpRefresh.Top == refresh.Top && xpRefresh.Width == refresh.Width
+            && TextFit.Width(xpHint.Text) <= xpHint.Width - WindowLayout.Slack && xpHint.Text.IndexOf("Click " + Engine.XpGoWord + " to start", StringComparison.Ordinal) > 0
+            && xpHint.Text.EndsWith("or a quest name for details.", StringComparison.Ordinal), xpHint.Text + " " + TextFit.Width(xpHint.Text));
+        Check("the line under it is one the code fits, and starts out empty", xpLine.Kind == "StaticText" && xpLine.Page == "XP" && xpLine.Left == 8 && xpLine.Width == WindowLayout.Inner
+            && xpLine.Top >= xp.Top + xp.Height && xpLine.Top + xpLine.Height <= h - 46 && xpLine.Text == "" && xpLine.Top == line.Top, xpLine.Text);
+        Check("what the line can say fits it", TextFit.Width(Engine.XpNoLevel) <= WindowLayout.Inner - WindowLayout.Slack
+            && TextFit.Width("Level 275: 54 open. " + Engine.XpNoList) <= WindowLayout.Inner - WindowLayout.Slack);
     }
 
     /// <summary>A kill task whose kill step is longer than the window's two lines, counted through the engine.</summary>

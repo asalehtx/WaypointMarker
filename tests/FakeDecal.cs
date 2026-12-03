@@ -342,11 +342,13 @@ namespace Decal.Adapter.Wrappers
             return new WorldObjectCollection(this, l);
         }
 
-        /// <summary>What you carry, in every pack.</summary>
+        /// <summary>What you carry, in every pack. And how often a plugin asked for it.</summary>
         public readonly List<WorldObject> Inventory = new List<WorldObject>();
+        public int InventoryReads;
 
         public WorldObjectCollection GetInventory()
         {
+            InventoryReads++;
             if (Throw) throw new InvalidOperationException("world filter broke");
             CollectionsMade++;
             return new WorldObjectCollection(this, new List<WorldObject>(Inventory));

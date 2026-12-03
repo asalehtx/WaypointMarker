@@ -32,6 +32,11 @@
 #                                  quest table, and the Restart / Hand in button on a row: when it shows, what a
 #                                  click starts; since 1.8 Waypoint on a kill task under way: the marker on what
 #                                  it has you kill, with the row's count
+#    XpTests.cs                    since 1.13 the picks of experience: their rows of the quest table, the sums, what
+#                                  a pick is to a character (open, on a timer, done, not for its level; the first
+#                                  time and the times after; a hundred of a thing or ten), /wp xp, starting one,
+#                                  hiding picks and the bonus, the window's list, the star on the tracker's
+#                                  timers, and the real table
 # 3. DecalSim.cs + FakeDecal.cs    the real PluginCore.cs, DecalDrawer.cs and MainView.cs against a stand-in Decal: a
 #    + FakeViews.cs                whole session (login, marker, icons, 3D objects that fail or go stale, portals,
 #                                  logoff, relog, two characters, files that can't be written, a routes session with
@@ -40,11 +45,14 @@
 #                                  with buttons pressed, boxes typed in, tabs opened and rows clicked; a tracker
 #                                  session from /myquests in chat to the three lists; since 1.11 the monsters'
 #                                  diamonds as Decal objects (made, put away, used again, stale, not to be made);
-#                                  since 1.12 the icons over NPCs from Decal's lists of NPCs, vendors and the pack
+#                                  since 1.12 the icons over NPCs from Decal's lists of NPCs, vendors and the pack;
+#                                  since 1.13 the XP tab: its list from the table in the DLL, the level and the pack
+#                                  as Decal has them, its Refresh, Go, the stars, two characters, and no window
 # 4. check_plugin.py               the built DLL itself: runtime, references, every Decal / VVS / framework call it
 #                                  makes resolved in the real DLLs (Decal.Adapter 2.9.7.5 and 2.9.8.3), the short
 #                                  list of Decal's actions it may use (writing to chat, and /myquests typed for you),
-#                                  embedded files, the window layout, the icons, the place table; and one version
+#                                  embedded files, the window layout, the icons, the place table, the quest table
+#                                  (since 1.13 with the picks' rows held to what the plugin relies on); and one version
 #                                  everywhere: the DLL's, src/Engine.cs's, and the newest entry of CHANGELOG.md;
 #                                  since 1.12.1 whose it is, everywhere: the DLL's file properties, every license
 #                                  header, and the added terms in NOTICE.md (/wp about and the lines in help,
@@ -80,14 +88,14 @@ ACE_BASE=${ACE_BASE:-deps/ACE-World-16PY/Database/3-Core}
 ACE_PATCHES=${ACE_PATCHES:-deps/ACE-World-16PY-Patches/Database/Patches}
 UB_DUNGEONS=${UB_DUNGEONS:-deps/UtilityBelt/UtilityBelt/Resources/dungeons.csv}
 STAMP="ACE-World-16PY 8bcf8f5 2025-10-04 + Patches f5edf9b 2026-10-08"
-ENGINE="src/Geo.cs src/TextFit.cs src/Camera.cs src/Places.cs src/Route.cs src/Quests.cs src/Settings.cs src/Interfaces.cs src/Tracker.cs src/Engine.cs src/EngineQuests.cs src/EngineTracker.cs"
+ENGINE="src/Geo.cs src/TextFit.cs src/Camera.cs src/Places.cs src/Route.cs src/Quests.cs src/Settings.cs src/Interfaces.cs src/Tracker.cs src/Xp.cs src/Engine.cs src/EngineQuests.cs src/EngineTracker.cs src/EngineXp.cs"
 
 echo "== 1. build"
 ./build.sh
 mkdir -p build
 
 echo "== 2. engine tests ($RUNS runs)"
-mcs -nologo -warn:4 -nowarn:0219,0414 -out:build/tests.exe $ENGINE tests/Tests.cs tests/RouteTests.cs tests/RouteEngineTests.cs tests/QuestTests.cs tests/WindowTests.cs tests/TrackerTests.cs
+mcs -nologo -warn:4 -nowarn:0219,0414 -out:build/tests.exe $ENGINE tests/Tests.cs tests/RouteTests.cs tests/RouteEngineTests.cs tests/QuestTests.cs tests/WindowTests.cs tests/TrackerTests.cs tests/XpTests.cs
 for i in $(seq "$RUNS"); do
   mono build/tests.exe res/places.tsv.gz res/quests.tsv.gz | tail -1
 done

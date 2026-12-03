@@ -40,6 +40,9 @@ namespace WaypointMarker
         // The KillTask list (1.8): its button can say "Waypoint", which wants 6 px more than "Hand in"; they
         // come off the names. Status and count stay as wide as "In progress" and "1,000 of 1,000" need.
         public const int ColKill = 275, ColKillGo = 50;
+        // The XP list (1.13): the pick, what it pays ("1.63B+"), where it stands ("Save for 274" is the widest)
+        // and the button ("Go").
+        public const int ColXp = 307, ColXpAmount = 48, ColXpStatus = 72, ColXpGo = 34;
 
         /// <summary>The width of the name column on one of the tracker's tabs (0 Timed, 1 KillTask, 2 Once).</summary>
         public static int TrackName(int tab) { return tab == 0 ? ColTimed : tab == 1 ? ColKill : ColTrackOnce; }

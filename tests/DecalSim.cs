@@ -193,6 +193,7 @@ public static class DecalSim
         QuestsSession();
         WindowSession();
         TrackerSession();
+        XpSession();
         SettingsFileCannotBeWritten();
         DataFolderCannotBeMade();
 
@@ -1844,9 +1845,9 @@ public static class DecalSim
         core.CharacterFilter.Login();
         Frames(300);
         FakeView w = Window;
-        Check("the window is there, with every control the layout names", w != null && !w.IsDisposed && w.Controls == 45, w == null ? "none" : w.Controls.ToString());
+        Check("the window is there, with every control the layout names", w != null && !w.IsDisposed && w.Controls == 49, w == null ? "none" : w.Controls.ToString());
         if (w == null) return;
-        Check("its tabs", string.Join(", ", w.Book("nbMain").Labels.ToArray()) == "Main, Quests, Tracker, Options" && w.Book("nbMain").ActiveTab == 0);
+        Check("its tabs", string.Join(", ", w.Book("nbMain").Labels.ToArray()) == "Main, Quests, Tracker, XP, Options" && w.Book("nbMain").ActiveTab == 0);
         Check("nothing marked: the Main tab says so", w.Label("lblTarget").Text == "No waypoint" && w.Label("lblDistance").Text == "");
 
         // ---- Main: find, click a row, Clear
@@ -2077,7 +2078,7 @@ public static class DecalSim
             top.Open("Tracker");
             Check("opening the Tracker tab fills the list in view", timed.Showing && timed.RowCount == 7 && kill.RowCount == 0 && once.RowCount == 0 && !kill.Showing);
             Check("Timed: name, status, time left; waiting ones first, soonest on top", timed.Line(0) == "killtasktormentedshadowswait | On timer | 10s"
-                && timed.Line(1) == "Wait time to receive rewards for Aerbax Citadel | On timer | 19h 0m" && timed.Line(2) == "abductedcompleted_0313 | On timer | 19h 58m"
+                && timed.Line(1) == "* Wait time to receive rewards for Aerbax Citadel, 166M | On timer | 19h 0m" && timed.Line(2) == "abductedcompleted_0313 | On timer | 19h 58m"
                 && timed.Line(3) == "Stipend Timer | On timer | 28d 0h", timed.Line(0) + " / " + timed.Line(1) + " / " + timed.Line(2) + " / " + timed.Line(3));
             Check("...then the ready ones, then what is used up", timed.Line(4) == "Completed Colosseum | Ready | " && timed.Line(5) == "Picked up Acolyte Herrens Key | Ready |  [Restart]"
                 && timed.Line(6) == "Turn in Timer/Counter for Lucky Gold Letters | Done | 100 of 100", timed.Line(4) + " / " + timed.Line(5) + " / " + timed.Line(6));
@@ -2130,7 +2131,7 @@ public static class DecalSim
             utc = T0 + 4;
             Frames(1100);
             Check("a second on the clock: the time left moves, in the same rows", timed.Line(0) == "killtasktormentedshadowswait | On timer | 6s"
-                && timed.Line(1) == "Wait time to receive rewards for Aerbax Citadel | On timer | 18h 59m" && timed.Clears == clears && timed.Added == added, timed.Line(0) + " / " + timed.Line(1));
+                && timed.Line(1) == "* Wait time to receive rewards for Aerbax Citadel, 166M | On timer | 18h 59m" && timed.Clears == clears && timed.Added == added, timed.Line(0) + " / " + timed.Line(1));
             Check("rows that didn't change weren't written to", timed.Rows[4].Cells[1].Sets == sets && timed.Line(4) == "Completed Colosseum | Ready | ");
             Check("a row that counts down keeps its name and its color untouched", timed.Rows[1].Cells[0].Sets == 1 && Plain(timed, 1) && timed.Rows[1].Cells[2].Sets == 2, timed.Rows[1].Cells[0].Sets + " " + timed.Rows[1].Cells[2].Sets);
             utc = T0 + 10;
@@ -2805,6 +2806,248 @@ public static class DecalSim
         string[] entries = logged.Split(new string[] { "  WaypointMarker " + Engine.Version + "  " }, StringSplitOptions.None);
         Check("the only errors on the way: the window that was made to fail, and the two notebooks that were withheld", entries.Length == 4
             && entries[1].Contains("no window today") && entries[2].Contains("no control called nbMain") && entries[3].Contains("no control called nbTrack"), logged);
+    }
+
+    // ============================================================================================
+    /// <summary>
+    /// The picks of experience through the real plugin and the real window code (1.13): the table out of the DLL,
+    /// the level and the pack as Decal has them, the XP tab and its list, the tracker's stars, /wp xp, and what
+    /// goes to the server in all of it: /myquests on a click on Refresh, and nothing else.
+    /// </summary>
+    static void XpSession()
+    {
+        section = "xp";
+        string errors = Path.Combine(dataDir, "errors.txt");
+        long errorBytes = File.Exists(errors) ? new FileInfo(errors).Length : 0;
+        Engine.UtcSource realClock = Engine.UtcClock;
+        TrackRules.LocalTime realZone = TrackRules.Local;
+        Engine.UtcClock = delegate { return utc; };
+        TrackRules.Local = delegate(DateTime t) { return t.AddHours(-6); };
+        try
+        {
+            utc = T0;
+            NewPlugin();
+            core.CharacterFilter.FakeName = "YourXpCharacter";
+            core.CharacterFilter.FakeLevel = 250;
+            plugin.TestStartup();
+            StandAt(0xBC9E0019, EmilyX, EmilyY - 100, EmilyZ);
+            FakeView w = Window;
+            core.CharacterFilter.Login();
+            Frames(300);
+            string ini = Path.Combine(dataDir, "YourServer_YourXpCharacter.ini");
+            FakeNotebook top = w.Book("nbMain"), tabs = w.Book("nbTrack");
+            FakeList xp = w.List("lstXp"), timed = w.List("lstTimed");
+            FakeStaticText line = w.Label("lblXp");
+            Check("the XP page: fourth of the window's tabs, between Tracker and Options", top.Labels.IndexOf("XP") == MainView.XpPage && MainView.XpPage == MainView.TrackerPage + 1
+                && top.Labels.IndexOf("Options") == MainView.XpPage + 1 && xp.Pages[0] == MainView.XpPage && xp.Books.Count == 1);
+            Check("its list: the pick, what it pays, where it stands, and a column for the button", xp.ColCount == 4 && xp.ColumnWidths[0] == WindowLayout.ColXp && xp.ColumnWidths[1] == WindowLayout.ColXpAmount
+                && xp.ColumnWidths[2] == WindowLayout.ColXpStatus && xp.ColumnWidths[3] == WindowLayout.ColXpGo && Engine.XpGoColumn == 3);
+            Check("a Refresh of its own, and a line under the list", w.Button("btnXpRefresh").Text == "Refresh" && w.Button("btnXpRefresh").Pages[0] == MainView.XpPage && line.Pages[0] == MainView.XpPage
+                && w.Label("lblXpHint").Text == "Best XP for your level on top. Click Go to start, or a quest name for details.");
+            int inventoryReads = core.WorldFilter.InventoryReads;
+            Frames(8000);
+            Check("on another tab: no list is made, and the pack is not looked into for it", xp.RowCount == 0 && xp.Clears == 0 && line.Text == "" && core.WorldFilter.InventoryReads == inventoryReads,
+                xp.RowCount + " rows, " + (core.WorldFilter.InventoryReads - inventoryReads) + " reads");
+
+            // ---- the tab is opened: every pick of the stock table, as it is to a level 250 character with no quest list
+            top.Open("XP");
+            Check("opening the XP tab fills the list at once: every pick is open, as far as anyone knows", xp.RowCount == 54 && core.WorldFilter.InventoryReads == inventoryReads + 1, xp.RowCount.ToString());
+            Check("the best first: a whole level for the three that are worth saving (a name too long for its column is cut)", xp.Line(0) == "Arbitrator's Augmentation Token for Master Arbitrator | 2.37B | Save for 274 [Go]"
+                && xp.Line(1) == "Experience Certificate for Agent Dravos or Agent of the... | 2.37B | Save for 274 [Go]" && xp.Line(2) == "Experience Orders for Royal Guard | 2.37B | Save for 274 [Go]",
+                xp.Line(0) + " / " + xp.Line(1) + " / " + xp.Line(2));
+            Check("...then the dailies by what they pay at 250", xp.Line(3) == "Corrupted Essence for Francois di Terli or 2 others | 1.63B | Ready [Go]"
+                && xp.Line(4) == "Lesser Corrupted Essence for Francois di Terli or 2 others | 1.30B | Ready [Go]" && xp.Line(5) == "Shade of Antemy | 1.18B | Ready [Go]",
+                xp.Line(3) + " / " + xp.Line(4) + " / " + xp.Line(5));
+            Check("a timer that is off is green, one to save is not, and every row has its button in gold", Green(xp, 3) && Green(xp, 5) && Plain(xp, 0) && Gold(xp, 0) && Gold(xp, 3) && Gold(xp, 53));
+            Check("the line under it: the level, the count, and what is missing", line.Text == "Level 250: 54 open. No quest list yet, so timers aren't known: click Refresh.", line.Text);
+            Check("nothing in chat, nothing marked, nothing sent", Chat.Count == 0 && w.Label("lblTarget").Text == "No waypoint" && core.Actions.Parsed.Count == 0, AllChat);
+            int xpClears = xp.Clears, xpAdded = xp.Added;
+            Frames(2 * Engine.XpPackMs);
+            Check("left alone, the list is filled once and stands", xpClears == 1 && xp.Clears == xpClears && xp.Added == xpAdded && xpAdded == 54, xp.Clears + " clears, " + xp.Added + " rows added");
+
+            // ---- the pack, as Decal has it
+            inventoryReads = core.WorldFilter.InventoryReads;
+            FakeList.Cell[] essence = xp.Rows[3].Cells, shade = xp.Rows[5].Cells;
+            int nameSets = essence[0].Sets, figureSets = essence[1].Sets, statusSets = essence[2].Sets, shadeSets = shade[0].Sets + shade[1].Sets + shade[2].Sets + shade[3].Sets;
+            Carry("Corrupted Essence", 44470, 100);
+            Carry("Pyreal", 273, 25000);
+            Frames(Engine.XpPackMs + 1200);
+            Check("a hundred essences in the pack: seen within a few seconds, and said", xp.Line(3) == "Corrupted Essence for Francois di Terli or 2 others | 1.63B | In pack [Go]" && Green(xp, 3), xp.Line(3));
+            Check("...read in one go every few seconds, not item by item", core.WorldFilter.InventoryReads > inventoryReads && core.WorldFilter.InventoryReads <= inventoryReads + 2,
+                (core.WorldFilter.InventoryReads - inventoryReads).ToString());
+            Check("...and only the cell whose words changed was written: the list was not filled again, the row's other cells and the other rows were left alone", xp.Clears == xpClears
+                && essence[2].Sets == statusSets + 1 && essence[1].Sets == figureSets && essence[0].Sets == nameSets && shade[0].Sets + shade[1].Sets + shade[2].Sets + shade[3].Sets == shadeSets,
+                (xp.Clears - xpClears) + " clears; status cell " + (essence[2].Sets - statusSets) + ", figure cell " + (essence[1].Sets - figureSets));
+            WorldObject orders = Carry("Experience Orders", 37536, 1);
+            Frames(Engine.XpPackMs + 1200);
+            Check("one to save that is in the pack: its row says so and turns green, where it stands", xp.Line(2) == "Experience Orders for Royal Guard | 2.37B | In pack [Go]" && Green(xp, 2) && Plain(xp, 0)
+                && Gold(xp, 2) && xp.Clears == xpClears, xp.Line(2));
+            core.WorldFilter.Inventory.Remove(orders);
+            Frames(Engine.XpPackMs + 1200);
+            Check("...and is plain again when the thing has left the pack", xp.Line(2) == "Experience Orders for Royal Guard | 2.37B | Save for 274 [Go]" && Plain(xp, 2) && Gold(xp, 2) && Green(xp, 3)
+                && xp.Clears == xpClears, xp.Line(2));
+            WorldObject lesser = Carry("Lesser Corrupted Essence", 44469, 10);
+            Frames(Engine.XpPackMs + 1200);
+            Dictionary<string, bool> names = new Dictionary<string, bool>();
+            for (int i = 0; i < xp.RowCount; i++) names[xp.Rows[i].Cells[0].Text] = true;
+            Check("ten of the lesser essence: its row moves down to what ten of them get, and the rows it passed move up, each written where it now stands",
+                xp.Line(4) == "Shade of Antemy | 1.18B | Ready [Go]" && XpLine(xp, "Lesser Corrupted") == "Lesser Corrupted Essence for Francois di Terli or 2 others | 130M | In pack [Go]"
+                && xp.RowCount == 54 && names.Count == 54 && xp.Clears == xpClears, xp.Line(4) + " / " + XpLine(xp, "Lesser Corrupted") + " / " + names.Count + " names");
+            core.WorldFilter.Inventory.Remove(lesser);
+            Frames(Engine.XpPackMs + 1200);
+            Check("...and back up when they have left the pack", xp.Line(4) == "Lesser Corrupted Essence for Francois di Terli or 2 others | 1.30B | Ready [Go]"
+                && xp.Line(5) == "Shade of Antemy | 1.18B | Ready [Go]" && xp.Clears == xpClears, xp.Line(4) + " / " + xp.Line(5));
+
+            // ---- Refresh on this page is the tracker's: /myquests, once, and the answer read
+            Chat.Clear();
+            xp.ScrollPosition = 7;              // the player has scrolled down the list
+            w.Button("btnXpRefresh").Press();
+            Check("Refresh on the XP page sends /myquests through Decal's chat line, once", core.Actions.Parsed.Count == 1 && core.Actions.Parsed[0] == "/myquests");
+            string[] answer =
+            {
+                QLine("cleansingthethronewaiting_1209", 4, T0 - 3600, "Cleansing the Throne wait timer", -1, 72000),
+                QLine("corruptedessenceturnintimer", 2, T0 - 600, "Corrupted Essence turn in timer", -1, 86400),
+                QLine("chdscompletedonce0608", 1, T0 - 900000, "Completed Colier Mine once", 1, 0),
+                QLine("chdsfalatacotcharm0608", 7, T0 - 80000, "Falatacot charm timer", -1, 72000),
+                QLine("jestermarkercomplete", 1, T0 - 900000, "Jester marker complete", 1, 0),
+                QLine("celestialhandmember", 1, T0 - 9000000, "Celestial Hand member", 1, 0),
+                QLine("stipendtimer_0812", 5, T0 - 172800, "Stipend Timer", -1, 2592000),
+            };
+            Check("the answer is kept out of chat", Game(answer) == 7);
+            Frames(1800);
+            Check("one line says what came", Chat.Count == 1 && Chat[0] == "[WP] Tracker: 7 quests. Timed 4 (3 on timer), KillTask 0, Once 3.", AllChat);
+            Check("the list goes by it: two picks are done for this character", xp.RowCount == 52 && line.Text == "Level 250: 51 open, 1 on a timer. Quest list from just now.", xp.RowCount + " / " + line.Text);
+            Check("...a list with fewer rows is filled anew, and stays where it was scrolled to", xp.Clears == xpClears + 1 && xp.ScrollPosition == 7, (xp.Clears - xpClears) + " clears, at " + xp.ScrollPosition);
+            int row = xp.First().Split(new string[] { ", " }, StringSplitOptions.None).Length;     // (names have no commas)
+            Check("(the list's names, to find rows by)", row == 52);
+            Check("the hundred essences were handed in today: what the ones in the pack still get is ten at a time", XpLine(xp, "Corrupted Essence for") == "Corrupted Essence for Francois di Terli or 2 others | 163M | In pack [Go]",
+                XpLine(xp, "Corrupted Essence for"));
+            Check("...the lesser kind shares that timer: ten at a time too, and none in the pack", XpLine(xp, "Lesser Corrupted") == "Lesser Corrupted Essence for Francois di Terli or 2 others | 130M | Ready [Go]", XpLine(xp, "Lesser Corrupted"));
+            Check("the first time had: what the times after pay", XpLine(xp, "Falatacot Blood") == "Falatacot Blood Prophetess Trinket for Roderick | 474M | Ready [Go]", XpLine(xp, "Falatacot Blood"));
+            Check("the one on its timer is last, with how long", xp.Line(51) == "Shade of Antemy | 1.18B | in 19h 0m [Go]" && Plain(xp, 51) && Gold(xp, 51), xp.Line(51));
+            Check("done for good: off the list", XpLine(xp, "Jester's Marker") == "" && XpLine(xp, "Corrupted Mana Shard") == "");
+
+            // ---- the tracker's stars
+            top.Open("Tracker");
+            tabs.Open("Timed");
+            Check("the Timed tab: a star and what it pays on the timers that are picks", timed.RowCount == 4 && timed.Line(0) == "* Cleansing the Throne wait timer, 1.18B | On timer | 19h 0m"
+                && timed.Line(1) == "* Corrupted Essence turn in timer, 1.63B | On timer | 23h 50m" && timed.Line(2) == "Stipend Timer | On timer | 28d 0h"
+                && timed.Line(3) == "* Falatacot charm timer, 474M | Ready |  [Restart]", timed.Line(0) + " / " + timed.Line(1) + " / " + timed.Line(2) + " / " + timed.Line(3));
+            int clears = timed.Clears;
+            Frames(600);                        // (the window has seen by now which tab is open: what follows is the engine's own telling)
+            core.CharacterFilter.FakeLevel = 251;
+            Frames(1200);
+            Check("a level gained: the stars' figures move, in the rows as they stand", timed.Line(0) == "* Cleansing the Throne wait timer, 1.20B | On timer | 19h 0m" && timed.Line(2) == "Stipend Timer | On timer | 28d 0h"
+                && timed.Line(3) == "* Falatacot charm timer, 481M | Ready |  [Restart]" && timed.Clears == clears, timed.Line(0) + " / " + timed.Line(3));
+            core.CharacterFilter.FakeLevel = 250;
+            Frames(1200);
+            int reads = core.WorldFilter.InventoryReads;
+            Frames(2 * Engine.XpPackMs);
+            Check("with the XP tab closed again, the pack is left alone", core.WorldFilter.InventoryReads == reads);
+
+            // ---- clicks
+            top.Open("XP");
+            Chat.Clear();
+            xp.ClickRow(51, 0);
+            Check("a click on a pick's name: what it is, in chat", Chat.Count == 1 && Chat[0] == "[WP] Shade of Antemy: 50% of a level (at most 1,695,225,700). Again after 20 hours. At level 250: 1.18B, in 19h 0m."
+                && w.Label("lblQuest").Text == "No quest", AllChat);
+            Chat.Clear();
+            xp.ClickRow(51, Engine.XpGoColumn);
+            Check("a click on Go: the same line, and its quest is started", Chat.Count >= 3 && Chat[0].StartsWith("[WP] Shade of Antemy: 50% of a level", StringComparison.Ordinal)
+                && Chat[1].StartsWith("[WP] Quest: Shade of Antemy: ", StringComparison.Ordinal) && w.Label("lblQuest").Text.StartsWith("Shade of Antemy: ", StringComparison.Ordinal), AllChat);
+            core.Type("/wp quest clear");
+            core.Type("/wp clear");
+            Chat.Clear();
+            Check("/wp xp is the plugin's command", core.Type("/wp xp"));
+            Check("the list in chat: the count, eight picks as links, and what comes off its timer next", Chat.Count == 10 && Chat[0] == "[WP] Best XP at level 250: 51 open, 1 on a timer."
+                && Chat[1].StartsWith("[WP] 1. <Tell:IIDString:" + Engine.LinkId + ":X", StringComparison.Ordinal)
+                && Chat[1].EndsWith(">Arbitrator's Augmentation Token for Master Arbitrator</Tell>: 2.37B. No timer. Save it for 274.", StringComparison.Ordinal)
+                && Chat[9] == "[WP] 43 more open. Next off its timer: Shade of Antemy in 19h 0m. Click one, or /wp xp 1. /wp xp all lists every one.", AllChat);
+            string link = Chat[4].Substring(Chat[4].IndexOf(":X", StringComparison.Ordinal) + 1, Chat[4].IndexOf('>') - Chat[4].IndexOf(":X", StringComparison.Ordinal) - 1);
+            Chat.Clear();
+            Check("a click on a line of it is ours, and starts that pick", core.ClickLink(Engine.LinkId, link) && Chat.Count >= 2 && w.Label("lblQuest").Text != "No quest", link + " / " + AllChat);
+            core.Type("/wp quest clear");
+            core.Type("/wp clear");
+
+            // ---- a pick the server has switched off comes off the list; a bonus goes on every figure
+            Chat.Clear();
+            core.Type("/wp xp hide certificate");
+            Check("/wp xp hide certificate: off the list at once", xp.RowCount == 51 && XpLine(xp, "Experience Certificate") == "" && Chat.Count == 1
+                && Chat[0] == "[WP] Hidden: Experience Certificate for Agent Dravos or Agent of the Arcanum. /wp xp show certificate brings it back."
+                && line.Text == "Level 250: 50 open, 1 on a timer, 1 hidden. Quest list from just now.", AllChat + " / " + line.Text);
+            core.Type("/wp xp bonus 12");
+            Check("/wp xp bonus 12: on every row", xp.Line(0) == "Arbitrator's Augmentation Token for Master Arbitrator | 2.65B | Save for 274 [Go]" && xp.Line(50) == "Shade of Antemy | 1.33B | in 19h 0m [Go]", xp.Line(0) + " / " + xp.Line(50));
+            top.Open("Tracker");
+            Check("...and on the tracker's stars", timed.Line(0) == "* Cleansing the Throne wait timer, 1.33B | On timer | 19h 0m", timed.Line(0));
+
+            // ---- both are the character's own, and kept
+            core.CharacterFilter.LogOut();
+            Check("logging off writes them to the character's settings", File.Exists(ini) && File.ReadAllText(ini).Contains("XpBonus=12")
+                && File.ReadAllText(ini).Contains("XpHide=experience certificate for agent dravos or agent of the arcanum"));
+            core.CharacterFilter.FakeName = "AnotherXpCharacter";
+            core.CharacterFilter.FakeLevel = 100;
+            core.CharacterFilter.Login();
+            Frames(300);
+            top.Open("XP");
+            Frames(1200);
+            Check("another character: its own level (five picks are above it), nothing hidden, no bonus, no quest list", line.Text == "Level 100: 49 open. No quest list yet, so timers aren't known: click Refresh." && xp.RowCount == 49
+                && XpLine(xp, "Experience Certificate").EndsWith(" | 68.8M | Save for 274 [Go]", StringComparison.Ordinal) && XpLine(xp, "Corrupted Essence for") == "", line.Text + " / " + XpLine(xp, "Experience Certificate"));
+            core.CharacterFilter.LogOut();
+            core.CharacterFilter.FakeName = "YourXpCharacter";
+            core.CharacterFilter.FakeLevel = 250;
+            core.CharacterFilter.Login();
+            Frames(300);
+            Frames(1200);
+            Check("back on the first: its quest list from the file, its hidden pick and its bonus", xp.RowCount == 51 && line.Text == "Level 250: 50 open, 1 on a timer, 1 hidden, +12% counted. Quest list from just now."
+                && XpLine(xp, "Experience Certificate") == "" && xp.Line(50) == "Shade of Antemy | 1.33B | in 19h 0m [Go]",
+                xp.RowCount + " / " + line.Text);
+
+            // ---- a view system that can't say which tab is open: the list is kept up to date all the same
+            top.Blind = true;
+            tabs.Blind = true;
+            core.Type("/wp xp show all");
+            Check("no telling which tab is open: the list follows anyway", xp.RowCount == 52 && XpLine(xp, "Experience Certificate") != "");
+            top.Blind = false;
+            tabs.Blind = false;
+            core.Type("/wp xp bonus 0");
+            plugin.TestShutdown();
+            Check("in all of that, the only thing ever sent was /myquests, on the one click on Refresh", core.Actions.Parsed.Count == 1 && core.Actions.Parsed[0] == "/myquests");
+
+            // ---- no window: by chat
+            ViewSystemSelector.FailCreate = true;
+            NewPlugin();
+            core.CharacterFilter.FakeName = "YourXpCharacter";
+            core.CharacterFilter.FakeLevel = 250;
+            plugin.TestStartup();
+            StandAt(0xBC9E0019, EmilyX, EmilyY - 100, EmilyZ);
+            core.CharacterFilter.Login();
+            Frames(300);
+            Chat.Clear();
+            core.Type("/wp xp");
+            Check("no window: /wp xp works all the same, from the character's files", Chat.Count == 10 && Chat[0] == "[WP] Best XP at level 250: 51 open, 1 on a timer.", AllChat);
+            Chat.Clear();
+            core.Type("/wp xp shade");
+            Check("...and starts a pick by its name", Chat.Count >= 3 && Chat[0].StartsWith("[WP] Shade of Antemy: 50% of a level", StringComparison.Ordinal) && Chat[1].StartsWith("[WP] Quest: Shade of Antemy: ", StringComparison.Ordinal), AllChat);
+            plugin.TestShutdown();
+            Check("nothing was sent without a window either", core.Actions.Parsed.Count == 0);
+        }
+        finally
+        {
+            Engine.UtcClock = realClock;
+            TrackRules.Local = realZone;
+            ViewSystemSelector.FailCreate = false;
+        }
+        string logged = File.Exists(errors) ? File.ReadAllText(errors).Substring((int)errorBytes) : "";
+        Check("the only error on the way: the window that was made to fail", logged.Split(new string[] { "  WaypointMarker " + Engine.Version + "  " }, StringSplitOptions.None).Length == 2
+            && logged.Contains("no window today"), logged);
+    }
+
+    /// <summary>The row of the XP list whose pick begins with these words, as the player reads it; "" when there is none.</summary>
+    static string XpLine(FakeList list, string begins)
+    {
+        for (int i = 0; i < list.RowCount; i++)
+            if (list.Rows[i].Cells[0].Text.StartsWith(begins, StringComparison.Ordinal)) return list.Line(i);
+        return "";
     }
 
     // ============================================================================================

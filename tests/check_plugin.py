@@ -438,15 +438,17 @@ def main():
     if all_code.count(".TypeCommand(") != 1 or "game.TypeCommand(MyQuests)" not in all_code or 'public const string MyQuests = "/myquests";' not in all_code:
         bad("the engine should ask for a command to be typed in one place, and for /myquests only")
     # ...and that one place, TrackAsk, is reached from the refresh command alone (the Refresh button runs that
-    # command): nothing at login, nothing on a timer
+    # command, and since 1.13 the Refresh button of the XP page, whose list goes by the same quest list):
+    # nothing at login, nothing on a timer
     engine_code = open(os.path.join(src, "src", "EngineTracker.cs"), encoding="utf-8").read()
     view_code = open(os.path.join(src, "src", "MainView.cs"), encoding="utf-8").read()
     asks = all_code.count("TrackAsk(")
     if (asks != 2 or "        void TrackAsk()\n" not in engine_code
             or 'case "refresh":\n                case "update":\n                    TrackAsk();\n' not in engine_code):
         bad("/myquests should be sent from one place only, the refresh command (TrackAsk is named %d times, 2 expected)" % asks)
-    if view_code.count('"tracker refresh"') != 1 or 'btnTrackRefresh.Hit += delegate { Run("tracker refresh"); };' not in view_code:
-        bad("the Refresh button should run the refresh command, and nothing else in the window should")
+    if (view_code.count('"tracker refresh"') != 2 or 'btnTrackRefresh.Hit += delegate { Run("tracker refresh"); };' not in view_code
+            or 'btnXpRefresh.Hit += delegate { Run("tracker refresh"); };' not in view_code):
+        bad("the two Refresh buttons should run the refresh command, and nothing else in the window should")
 
     # ---- 3b. what it calls outside .NET: reading its own process's memory (the camera), and nothing else
     native = sorted("%s!%s" % (str(r.ImportScope.row.Name).lower(), r.ImportName) for r in (me.t.ImplMap.rows if me.t.ImplMap else []))
@@ -544,15 +546,19 @@ def main():
             walk(c, None, [], "")
         pages = sum(len(v) for v in books.values())
         # 1.6: the quest tracker's page, with the three tabs that were asked for and a list on each
-        if books.get("nbMain") != ["Main", "Quests", "Tracker", "Options"]:
-            bad("the window's tabs should be Main, Quests, Tracker, Options: %s" % books.get("nbMain"))
+        if books.get("nbMain") != ["Main", "Quests", "Tracker", "XP", "Options"]:
+            bad("the window's tabs should be Main, Quests, Tracker, XP, Options: %s" % books.get("nbMain"))
         if books.get("nbTrack") != ["Timed", "KillTask", "Once"]:
             bad("the tracker's tabs should be Timed, KillTask, Once: %s" % books.get("nbTrack"))
-        for label, lst in (("Timed", "lstTimed"), ("KillTask", "lstKillTask"), ("Once", "lstOnce")):
+        for label, lst in (("Timed", "lstTimed"), ("KillTask", "lstKillTask"), ("Once", "lstOnce"), ("XP", "lstXp")):
             found = [pg for pg in root.iter("page") if pg.get("label") == label]
             names = [c.get("name") for pg in found for c in pg.iter("control") if (c.get("progid") or "").lower() == "decalcontrols.list"]
             if names != [lst]:
-                bad("the tracker's %s tab should hold the list %s: %s" % (label, lst, names))
+                bad("the %s tab should hold the list %s: %s" % (label, lst, names))
+        # 1.13: the XP list's button column is the one the engine takes a click on for "Go"
+        xp_cols = [len(c.findall("column")) for c in root.iter("control") if c.get("name") == "lstXp"]
+        if xp_cols != [4] or "public const int XpGoColumn = 3;" not in all_code:
+            bad("the XP list should have four columns, the last one the engine's XpGoColumn: %s" % xp_cols)
         # the box for "Refresh sends /myquests" starts out the way the setting behind it does (on, since 1.6.1)
         send = [c for c in root.iter("control") if c.get("name") == "chkTrackSend"]
         settings_code = open(os.path.join(src, "src", "Settings.cs"), encoding="utf-8").read()
@@ -623,18 +629,22 @@ def main():
         ties = []                   # (flag, role, quest, step) from the F rows
         step_kinds = []             # per quest, in the table's order: the kinds of its steps
         step_things = []            # ...and the things each step is done at
+        step_items = []             # ...and the item each step is about (0 = none)
         places = {}                 # thing -> how many places it has
         last_thing = None
         head = True                 # the F rows stand at the head: the plugin reads them without the rest
         flag_rows = set()
+        picks = []                  # 1.13, the picks of experience: [the X row, its B rows]
+        picks_open = True           # they stand right after the F rows: the plugin reads those two without the rest
+        flag_list = lambda text: text == "" or all(re.match(r"[a-z0-9_@'!.-]+$", x) for x in text.split(","))
         for line in lines:
             if not line or line[0] == "#":
                 continue
             f = line.split("\t")
             kinds[f[0]] = kinds.get(f[0], 0) + 1
-            # F: a quest flag and the quests it belongs to (since 1.7). O: a thing in the world. A: a place it
-            # stands at. Q: a quest. S: one of its steps.
-            if len(f) != {"F": 4, "O": 3, "A": 6, "Q": 9, "S": 8}.get(f[0], -1):
+            # F: a quest flag and the quests it belongs to (since 1.7). X: a pick of experience, B: one branch of
+            # it (since 1.13). O: a thing in the world. A: a place it stands at. Q: a quest. S: one of its steps.
+            if len(f) != {"F": 4, "X": 8, "B": 11, "O": 3, "A": 6, "Q": 9, "S": 8}.get(f[0], -1):
                 bad("quest table: bad row " + line[:60])
                 break
             if f[0] == "F":
@@ -653,6 +663,27 @@ def main():
                     ties.append((f[1], f[2], int(p.split(":")[0]), int(p.split(":")[1]) if ":" in p else 0))
                 continue
             head = False
+            if f[0] in ("X", "B"):
+                if f[0] == "X":
+                    # kind: D a daily, W a weekly, S one to save, O once, F one to farm. how: g = a thing is handed
+                    # over (then "class id:name" for each thing it can be), t = the NPC is talked to. Last: more
+                    # words to find it by, lower case, each once
+                    ok = picks_open and f[1] in tuple("DWSOF") and f[2].isdigit() and f[3] in ("g", "t") and f[6] != "" and f[6] == f[6].strip()
+                    ok = ok and f[7] == f[7].lower() and len(set(f[7].split())) == len(f[7].split()) and re.match(r"[a-z0-9 ]*$", f[7]) is not None
+                    ok = ok and flag_list(f[5]) and (all(re.match(r"[1-9][0-9]*:[^;:]", part) for part in f[4].split(";")) if f[3] == "g" else f[4] == "")
+                    picks.append([f, []])
+                else:
+                    # share, most, least, need, level, maxlevel, open, stamp, held, quests
+                    ok = picks_open and bool(picks) and re.match(r"[0-9.e-]+$", f[1]) is not None and float(f[1]) > 0 and all(x.isdigit() for x in f[2:7])
+                    ok = ok and flag_list(f[7]) and flag_list(f[8]) and flag_list(f[9]) and re.match(r"[1-9][0-9]*(,[1-9][0-9]*)*$", f[10]) is not None
+                    ok = ok and (int(f[4]) >= 1) == (picks[-1][0][3] == "g")
+                    if ok:
+                        picks[-1][1].append(f)
+                if not ok:
+                    bad("quest table: bad row of a pick of experience " + line[:60])
+                    break
+                continue
+            picks_open = False
             if f[0] == "O":
                 things.add(f[1])
                 last_thing = f[1]
@@ -674,6 +705,7 @@ def main():
                 steps_here = 0
                 step_kinds.append([])
                 step_things.append([])
+                step_items.append([])
                 # kinds: k kill task, g hand-in, t task from an NPC, o an object in the world, f one that ends in a
                 # quest flag (since 1.10: written down by hand); then c and h for a long chain, a step with no place
                 if int(f[1]) != quests or not f[2] or f[3][:1] not in tuple("kgtof") or f[3][1:].strip("ch") or int(f[6]) < -1:
@@ -683,12 +715,33 @@ def main():
                 steps_here += 1
                 step_kinds[-1].append(f[1])
                 step_things[-1].append([t for t in f[7].split(",") if t])
+                step_items[-1].append(f[3])
                 if f[1] not in tuple("TGKLPCBUEDMN") or not f[5] or any(t not in things for t in f[7].split(",") if t):
                     bad("quest table: bad step row " + line[:60])
                     break
         if (kinds.get("Q", 0) < 7000 or kinds.get("S", 0) < 20000 or kinds.get("A", 0) < 8000 or kinds.get("F", 0) < 1000
-                or not lines[0].startswith("# WaypointMarker quests 3")):
+                or not lines[0].startswith("# WaypointMarker quests 4")):
             bad("quest table looks wrong: %s" % kinds)
+        # 1.13, the picks of experience. Each has a branch, the best share first; every quest a branch names is
+        # there; what is handed over for a pick is what its quests end with (the plugin goes by that when it
+        # carries one); and a timer the tracker stars is one that holds a branch of the pick back.
+        wrong = []
+        for x, branches in picks:
+            shares = [float(b[1]) for b in branches]
+            items = set(part.split(":")[0] for part in x[4].split(";") if part)
+            gates = set(flag for b in branches for flag in (b[7] + "," + b[8]).split(",") if flag)
+            named = [int(q) for b in branches for q in b[10].split(",")]
+            if not branches or shares != sorted(shares, reverse=True) or any(q > len(step_kinds) for q in named):
+                wrong.append(x[6])
+            elif x[3] == "g" and any(step_kinds[q - 1][-1] != "G" or step_items[q - 1][-1] not in items for q in named):
+                wrong.append(x[6])
+            elif not set(flag for flag in x[5].split(",") if flag) <= gates or len(set(b[1:10] for b in map(tuple, branches))) != len(branches):
+                wrong.append(x[6])
+        by_kind = dict((k, sum(1 for x, b in picks if x[1] == k)) for k in "DWSOF")
+        if wrong or len(picks) < 40 or min(by_kind.values()) < 1 or len(set(x[6] for x, b in picks)) != len(picks):
+            bad("quest table: the picks of experience look wrong (%d of them, %s): %s" % (len(picks), by_kind, wrong[:3]))
+        notes.append("picks of experience: %d (%s), %d branches, each with a quest that leads to it" % (
+            len(picks), ", ".join("%s %d" % (k, by_kind[k]) for k in "DWSOF"), sum(len(b) for x, b in picks)))
         # every quest and step a flag row names is there; a kill counter's step is a kill step
         lost = [t for t in ties if t[2] > len(step_kinds) or t[3] > (len(step_kinds[t[2] - 1]) if t[2] <= len(step_kinds) else 0)]
         not_kill = [t for t in ties if t not in lost and t[1] == "k" and step_kinds[t[2] - 1][t[3] - 1] != "K"]

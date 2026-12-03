@@ -39,6 +39,16 @@ namespace WaypointMarker
         // key is no longer read, so the "off" nobody chose doesn't stick; the setting has its own key now.)
         public bool TrackSend;
         /// <summary>
+        /// 1.13, the picks of experience: percent added to every figure (0 = none). For what your server or your
+        /// character adds to all quest experience; the plugin can't see either.
+        /// </summary>
+        public int XpBonus;
+        /// <summary>
+        /// The picks taken off the list (/wp xp hide): their names, lower case and without punctuation, in
+        /// order. For the ones your server has switched off or changed; the table is the stock game's.
+        /// </summary>
+        public readonly List<string> XpHidden = new List<string>();
+        /// <summary>
         /// Where this character's own recalls land, as seen in the game. Keys: "ls" = /ls, the lifestone you are
         /// attuned to; "1635" = the Lifestone Recall spell (the lifestone you tied); "48" and "2647" = Primary and
         /// Secondary Portal Recall; "2645" = Portal Recall (the last portal you went through that allows it).
@@ -69,6 +79,8 @@ namespace WaypointMarker
             Npcs = true;
             Reach = DefaultReach;
             TrackSend = true;
+            XpBonus = 0;
+            XpHidden.Clear();
             Recalls.Clear();
         }
 
@@ -78,6 +90,7 @@ namespace WaypointMarker
         /// 85 yards (78 m); a monster that far off is one you could be shooting at.
         /// </summary>
         public const int DefaultReach = 75, MaxReach = 300;
+        public const int MaxXpBonus = 500;
 
         public static readonly string[] Icons = { "bang", "question", "contract" };
 
@@ -95,6 +108,8 @@ namespace WaypointMarker
             if (MaxRange > MaxRangeLimit) MaxRange = MaxRangeLimit;
             if (Reach < 0) Reach = 0;
             if (Reach > MaxReach) Reach = MaxReach;
+            if (XpBonus < 0) XpBonus = 0;
+            if (XpBonus > MaxXpBonus) XpBonus = MaxXpBonus;
             if (Icon == "contract16") Icon = "contract";        // 1.0 had the game icon under two ids; they draw the same
             if (!IsIcon(Icon)) Icon = "bang";
             if (LastTarget == null) LastTarget = "";
@@ -124,6 +139,8 @@ namespace WaypointMarker
             l.Add("Reach=" + Reach.ToString(CultureInfo.InvariantCulture));
             l.Add("Quest=" + Quest.Replace('\n', ' ').Replace('\r', ' '));
             l.Add("TrackerRefreshSends=" + B(TrackSend));
+            l.Add("XpBonus=" + XpBonus.ToString(CultureInfo.InvariantCulture));
+            foreach (string name in XpHidden) l.Add("XpHide=" + name);
             List<string> keys = new List<string>(Recalls.Keys);
             keys.Sort(StringComparer.Ordinal);
             foreach (string k in keys)
@@ -165,6 +182,8 @@ namespace WaypointMarker
                     case "Reach": Reach = I(v, Reach); break;
                     case "Quest": Quest = v; break;
                     case "TrackerRefreshSends": TrackSend = P(v, TrackSend); break;
+                    case "XpBonus": XpBonus = I(v, XpBonus); break;
+                    case "XpHide": HideXp(v); break;
                     default:
                         if (k.StartsWith("Recall.", StringComparison.Ordinal) && k.Length > 7)
                         {
@@ -190,6 +209,16 @@ namespace WaypointMarker
             string dir = Path.GetDirectoryName(file);
             if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
             File.WriteAllLines(file, ToLines(), Encoding.UTF8);
+        }
+
+        /// <summary>Takes a pick off the list, by its name as the table keys it. False when it was off already (or is no name).</summary>
+        public bool HideXp(string key)
+        {
+            key = (key ?? "").Trim().ToLowerInvariant();
+            if (key.Length == 0 || XpHidden.Contains(key)) return false;
+            XpHidden.Add(key);
+            XpHidden.Sort(StringComparer.Ordinal);
+            return true;
         }
 
         static string B(bool b) { return b ? "true" : "false"; }

@@ -33,16 +33,21 @@ namespace WaypointMarker
         IStaticText lblTrack;
         ICheckBox chkTrackSend;
         readonly IList[] lstTrack = new IList[3];
+        // the XP page (1.13): the picks of experience, a Refresh of its own for the quest list they go by, and a line under them
+        IList lstXp;
+        IButton btnXpRefresh;
+        IStaticText lblXp;
 
-        /// <summary>Where the Tracker page is among the window's tabs: Main, Quests, Tracker, Options.</summary>
-        public const int TrackerPage = 2;
+        /// <summary>Where the Tracker and XP pages are among the window's tabs: Main, Quests, Tracker, XP, Options.</summary>
+        public const int TrackerPage = 2, XpPage = 3;
         /// <summary>Rows with something to do (a timer that ran out, a kill task that is complete) are light green.</summary>
         static readonly System.Drawing.Color GoodColor = System.Drawing.Color.FromArgb(125, 240, 125);
         // a row's button (Restart, Hand in): gold, to tell it from the row's words
         static readonly System.Drawing.Color GoColor = System.Drawing.Color.FromArgb(255, 208, 72);
 
         bool loading;                       // we're setting controls ourselves: ignore their change events
-        string shownTarget, shownDistance, shownSize, shownQuest, shownQuestStep, shownQuestStep2, shownTrackLine;
+        string shownTarget, shownDistance, shownSize, shownQuest, shownQuestStep, shownQuestStep2, shownTrackLine, shownXpLine;
+        List<XpRow> shownXp;                // what the XP list was last filled from
         List<SearchHit> shownResults;
         List<QuestHit> shownQuests;
         bool shownYards;
@@ -52,6 +57,7 @@ namespace WaypointMarker
         readonly string[] shownTrackFilter = new string[3];
         readonly List<int>[] shownTrackTone = { new List<int>(), new List<int>(), new List<int>() };   // each row's color, as last set
         readonly List<string>[] shownTrackAct = { new List<string>(), new List<string>(), new List<string>() };   // each row's button, as last written
+        readonly List<string>[] shownTrackName = { new List<string>(), new List<string>(), new List<string>() };  // each row's name, as last written
         int polledTop = -2, polledInner = -2;
 
         /// <summary>Returns null (and logs why) if the window can't be made. The plugin still works by commands.</summary>
@@ -110,6 +116,9 @@ namespace WaypointMarker
             lstTrack[0] = (IList)view["lstTimed"];            // in the order of the tracker's tabs (Engine.TrackTabs)
             lstTrack[1] = (IList)view["lstKillTask"];
             lstTrack[2] = (IList)view["lstOnce"];
+            lstXp = (IList)view["lstXp"];
+            btnXpRefresh = (IButton)view["btnXpRefresh"];
+            lblXp = (IStaticText)view["lblXp"];
 
             loading = true;
             foreach (string s in IconNames) cmbIcon.Add(s);
@@ -139,6 +148,9 @@ namespace WaypointMarker
             lstTrack[0].Click += delegate(object s, int row, int col) { OnTrackClick(0, row, col); };
             lstTrack[1].Click += delegate(object s, int row, int col) { OnTrackClick(1, row, col); };
             lstTrack[2].Click += delegate(object s, int row, int col) { OnTrackClick(2, row, col); };
+            // the XP list goes by the same quest list: its Refresh is the tracker's
+            btnXpRefresh.Hit += delegate { Run("tracker refresh"); };
+            lstXp.Click += delegate(object s, int row, int col) { OnXpClick(row, col); };
             if (nbMain != null) nbMain.Change += delegate { Refresh(false); };
             if (nbTrack != null) nbTrack.Change += delegate { Refresh(false); };
 
@@ -210,6 +222,13 @@ namespace WaypointMarker
             catch (Exception ex) { log(ex); }
         }
 
+        void OnXpClick(int row, int col)
+        {
+            // the engine knows whether that cell is the row's button (Go) or just the row
+            try { engine.XpClick(row, col); }
+            catch (Exception ex) { log(ex); }
+        }
+
         /// <summary>The Timed and KillTask lists have a fourth column for a row's button; the Once list has none.</summary>
         static bool HasGo(int tab) { return tab < 2; }
 
@@ -249,6 +268,7 @@ namespace WaypointMarker
                 list.Clear();
                 shownTrackTone[t].Clear();
                 shownTrackAct[t].Clear();
+                shownTrackName[t].Clear();
                 foreach (TrackRow r in rows)
                 {
                     IListRow row = list.AddRow();
@@ -259,6 +279,7 @@ namespace WaypointMarker
                     if (HasGo(t) && r.Action.Length > 0) Button(row, r.Action);
                     shownTrackTone[t].Add(r.Tone);
                     shownTrackAct[t].Add(r.Action);
+                    shownTrackName[t].Add(r.Name);
                 }
                 if (scroll > 0)
                     try { list.ScrollPosition = scroll; } catch { }
@@ -272,6 +293,12 @@ namespace WaypointMarker
                     TrackRow r = rows[i];
                     if (r.Stamp <= shownTrackSerial[t]) continue;
                     IListRow row = list[i];
+                    // the name only when it changes (1.13: a star's figure moves with your level)
+                    if (shownTrackName[t][i] != r.Name)
+                    {
+                        row[0][0] = r.Name;
+                        shownTrackName[t][i] = r.Name;
+                    }
                     row[1][0] = r.Status;
                     row[2][0] = r.Detail;
                     // the button only when it changes (it comes when a timer runs out or a kill task is done)
@@ -289,6 +316,49 @@ namespace WaypointMarker
                 }
             }
             shownTrackSerial[t] = engine.TrackSerial;
+        }
+
+        /// <summary>
+        /// The XP list: filled anew when it has more rows than before, or fewer; else only the cells whose words
+        /// changed are written (a wait counts down once a minute: one cell). The engine hands over a new list
+        /// whenever anything in it changed.
+        /// </summary>
+        void PaintXp()
+        {
+            List<XpRow> rows = engine.XpRows;
+            if (ReferenceEquals(shownXp, rows)) return;
+            if (shownXp != null && shownXp.Count == rows.Count)
+            {
+                for (int i = 0; i < rows.Count; i++)
+                {
+                    XpRow r = rows[i], old = shownXp[i];
+                    IListRow row = lstXp[i];
+                    if (old.Name != r.Name) row[0][0] = r.Name;
+                    if (old.Xp != r.Xp) row[1][0] = r.Xp;
+                    if (old.Status != r.Status) row[2][0] = r.Status;
+                    if (old.Action != r.Action) Button(row, r.Action);
+                    if (old.Tone != r.Tone) Tint(row, r.Tone == TrackRules.Good);
+                }
+            }
+            else
+            {
+                int scroll = 0;
+                if (shownXp != null)
+                    try { scroll = lstXp.ScrollPosition; } catch { }
+                lstXp.Clear();
+                foreach (XpRow r in rows)
+                {
+                    IListRow row = lstXp.AddRow();
+                    row[0][0] = r.Name;
+                    row[1][0] = r.Xp;
+                    row[2][0] = r.Status;
+                    if (r.Tone == TrackRules.Good) Tint(row, true);
+                    if (r.Action.Length > 0) Button(row, r.Action);
+                }
+                if (scroll > 0)
+                    try { lstXp.ScrollPosition = scroll; } catch { }
+            }
+            shownXp = rows;
         }
 
         /// <summary>A row's button: a word in the last column, in the color of things to click.</summary>
@@ -389,6 +459,14 @@ namespace WaypointMarker
                 if (top < 0 || top == TrackerPage)
                     for (int t = 0; t < 3; t++)
                         if (inner < 0 || inner == t) PaintTrack(t);
+
+                // The XP list is worked out only while its tab is open: the engine is told, and answers with
+                // rows that are up to date.
+                if (everything) shownXp = null;
+                bool xp = top < 0 || top == XpPage;
+                engine.XpWatch(xp);
+                if (everything || shownXpLine != engine.XpLine) lblXp.Text = shownXpLine = engine.XpLine;
+                if (xp) PaintXp();
             }
             catch (Exception ex) { log(ex); }
             finally { loading = false; }

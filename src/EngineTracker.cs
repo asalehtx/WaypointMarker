@@ -24,6 +24,7 @@ namespace WaypointMarker
     public sealed class TrackRow
     {
         public QuestFlag Flag;
+        /// <summary>The flag's name. 1.13: with a star in front and what it pays after, where its timer is a pick of experience (EngineXp.cs).</summary>
         public string Name = "", Status = "", Detail = "";
         /// <summary>
         /// What the button at the end of the row does, and says: "" = no button; Restart = the quest whose timer
@@ -638,6 +639,7 @@ namespace WaypointMarker
                 trackSecondPrimed = true;
                 trackNextSecond = unchecked(now + 1000);
                 TrackSecond();
+                XpSecond(now);
             }
             if (trackDirty && unchecked(now - trackSaveAt) >= 0) TrackSave();
         }
@@ -682,11 +684,12 @@ namespace WaypointMarker
             int stamp = ++TrackSerial;
             trackByKey.Clear();
             foreach (QuestFlag f in Tracker.Flags) trackByKey[f.Key] = f;
+            int level = XpLevel();              // a timer that is a pick of experience gets a star and what it pays at this level
             foreach (QuestFlag f in Tracker.Flags)
             {
                 TrackRow r = new TrackRow();
                 r.Flag = f;
-                r.Name = TextFit.Cut(f.Name, WindowLayout.TrackName((int)f.Kind) - WindowLayout.Slack);
+                r.Name = TrackNameOf(f, level, utc);
                 Tell(r, utc);
                 if (!TrackMatches(f, r.Status, words)) continue;
                 Act(r, utc);
@@ -713,6 +716,7 @@ namespace WaypointMarker
             for (int t = 0; t < 3; t++) trackRows[t] = next[t];
             TrackSummary();
             RaiseChanged();
+            if (xpWatched) XpBuild();           // what is open goes by these flags
         }
 
         static int TimedGroup(QuestFlag f, long utc)

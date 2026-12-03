@@ -136,6 +136,17 @@ namespace WaypointMarker
             // which quest flags belong to which quests stands at its head, and is read alone when the tracker
             // first builds its lists
             engine.SetQuestTieLoader(LoadQuestTies);
+            // and after those rows the picks of experience (1.13), read alone as well
+            engine.SetXpLoader(LoadXpPicks);
+        }
+
+        static XpTable LoadXpPicks()
+        {
+            using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("WaypointMarker.quests.tsv.gz"))
+            {
+                if (s == null) throw new FileNotFoundException("the quest table is not in the DLL");
+                return XpTable.LoadGzipHead(s);
+            }
         }
 
         static QuestTies LoadQuestTies()
