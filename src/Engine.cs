@@ -11,9 +11,16 @@ using System.Text.RegularExpressions;
 
 namespace WaypointMarker
 {
+    /// <summary>One row of the window's Favorites list (1.15): a saved place, where it is, how far, and the row's button.</summary>
+    public sealed class FavRow
+    {
+        public string Key = "";         // the saved place's key: what a click on the row goes by
+        public string Name = "", Where = "", Distance = "", Action = "";
+    }
+
     public sealed partial class Engine
     {
-        public const string Version = "1.13";
+        public const string Version = "1.15";
 
         /// <summary>
         /// Who wrote this, and where the license and the source are. /wp about, /wp help and /wp status say them, the DLL's
@@ -233,6 +240,7 @@ namespace WaypointMarker
         public void RegroupSaved()
         {
             foreach (Place p in Saved.Items) p.Group = table.GroupOf(p.Pos);
+            FavChanged();
         }
 
         /// <summary>Saved places are shared by every character on the server. A second game client may have changed them.</summary>
@@ -296,6 +304,7 @@ namespace WaypointMarker
                     return;
                 case "places":
                 case "saved":
+                case "favorites":
                     if (rest.Length == 0) { ListSaved(); return; }
                     break;
                 case "yards":
@@ -321,6 +330,7 @@ namespace WaypointMarker
                 case "click":
                 case "snap":
                 case "npcs":
+                case "autostart":
                     if (Toggle(low, rest.ToLowerInvariant())) return;
                     break;
                 case "size":
@@ -392,7 +402,7 @@ namespace WaypointMarker
             Out("/wp quest <text> finds a quest and walks you through it: /wp quest next | back | steps | where | clear");
             Out("/wp tracker: your quest timers, kill counts and one-time quests, read from /myquests. /wp tracker <text> | refresh | help");
             Out("/wp xp: the best experience for your level, what is open to you first. /wp xp all | <text> | hide <text> | bonus <percent> | help");
-            Out("/wp icon bang|question|contract|off | /wp diamond|arrow|label|shadow|camera|pin|snap|npcs on|off | /wp size 50-300 | /wp range 20-200 | /wp reach 0-300 | /wp yards | /wp meters");
+            Out("/wp icon bang|question|contract|off | /wp diamond|arrow|label|shadow|camera|pin|snap|npcs|autostart on|off | /wp size 50-300 | /wp range 20-200 | /wp reach 0-300 | /wp yards | /wp meters");
             Out("/wp test puts a row of samples in front of you. /wp status shows what's going on.");
             Out("/wp about: who made this, the license (GNU AGPL v3, no warranty) and where the source is.");
         }
@@ -499,13 +509,15 @@ namespace WaypointMarker
         // the three columns of the window's list, each cut to what its column shows
         public string RowName(SearchHit h) { return TextFit.Cut(h.Place.Name + Describe(h.Place), WindowLayout.ColName - WindowLayout.Slack); }
 
-        public string RowWhere(SearchHit h)
+        public string RowWhere(SearchHit h) { return WhereOf(h.Place, WindowLayout.ColWhere); }
+
+        /// <summary>Where a place is, for a list's column of this width: the dungeon it is in, or its coordinates.</summary>
+        string WhereOf(Place p, int width)
         {
-            Place p = h.Place;
             if (p.Kind == PlaceKind.Dungeon) return "dungeon";
             if (p.Group == 0) return p.Pos.MapText;
             string name = table.GroupName(p.Group);
-            return TextFit.Cut(name.Length > 0 ? name : "in a dungeon", WindowLayout.ColWhere - WindowLayout.Slack);
+            return TextFit.Cut(name.Length > 0 ? name : "in a dungeon", width - WindowLayout.Slack);
         }
 
         public string RowDistance(SearchHit h)
@@ -586,6 +598,20 @@ namespace WaypointMarker
                     else StartQuest(picked);
                 }
             }
+            else if (payload[0] == 'R')
+            {
+                // "R12.3": quest 12 from its step 3, counted from 0. 1.14: back to the quest you were on when an NPC
+                // handed you another. 1.15: the quest an NPC handed you, from the step after the talk.
+                int dot = payload.IndexOf('.');
+                int id, step;
+                QuestTable t = Quests();
+                if (t != null && dot > 0 && int.TryParse(payload.Substring(1, dot - 1), NumberStyles.None, CultureInfo.InvariantCulture, out id)
+                    && int.TryParse(payload.Substring(dot + 1), NumberStyles.None, CultureInfo.InvariantCulture, out step))
+                {
+                    Quest back = t.ById(id);
+                    if (back != null && step < back.Steps.Length) StartQuest(back, step);
+                }
+            }
             else if (payload[0] == 'X')
             {
                 int id;
@@ -622,6 +648,7 @@ namespace WaypointMarker
             catch (Exception ex) { Out("Couldn't write the saved places file: " + ex.Message); return; }
             Out((replaced ? "Updated " : "Saved ") + "\"" + name + "\". /wp " + name + " marks it again.");
             RaiseChanged();
+            FavChanged();
         }
 
         void Forget(string name)
@@ -632,6 +659,7 @@ namespace WaypointMarker
             catch (Exception ex) { Out("Couldn't write the saved places file: " + ex.Message); return; }
             Out("Forgot \"" + name + "\".");
             RaiseChanged();
+            FavChanged();
         }
 
         void ListSaved()
@@ -644,6 +672,187 @@ namespace WaypointMarker
                 b.Append(LinkFor(Saved.Items[i], Saved.Items[i].Name));
             }
             Out(b.ToString());
+        }
+
+        // ------------------------------------------------------------------ favorites (1.15): the saved places, as the window lists them
+
+        /// <summary>The two tabs under the window's Main tab.</summary>
+        public static readonly string[] MarkTabs = { "Find", "Favorites" };
+        /// <summary>The word on a row's button, the word it turns into after one click, and the column of the list that holds it.</summary>
+        public const string FavForgetWord = "Forget", FavSureWord = "Sure?";
+        public const int FavGoColumn = 3;
+        /// <summary>The line under the list while there is nothing in it.</summary>
+        public const string FavNone = "No favorites yet. Mark a spot or stand on it, type a name, and save it.";
+
+        List<FavRow> favRows = new List<FavRow>();
+        /// <summary>The line under the list: what the last click came to, or how many there are.</summary>
+        public string FavLine = FavNone;
+        string favAsk;                  // the favorite whose Forget was clicked once: its key (null: none)
+        string favSaid = "";            // what the last thing done on the tab came to
+        bool favWatched;
+
+        public List<FavRow> FavRows { get { return favRows; } }
+
+        /// <summary>
+        /// The window says whether its Favorites list is being looked at. Only then is the list kept up to date:
+        /// once a second, for the distances and for what another game window on this PC saved or forgot.
+        /// </summary>
+        public void FavWatch(bool on)
+        {
+            if (on == favWatched) return;
+            favWatched = on;
+            favAsk = null;              // a Forget clicked once doesn't wait behind a closed tab
+            favSaid = "";
+            if (!on) return;
+            SyncSaved();
+            FavBuild();
+        }
+
+        /// <summary>Once a second, from the tracker's pass.</summary>
+        void FavSecond()
+        {
+            if (!favWatched) return;
+            SyncSaved();
+            FavBuild();
+        }
+
+        /// <summary>The saved places changed, by a command or with the character: nothing is being asked about any more, and a list that is being looked at follows.</summary>
+        void FavChanged()
+        {
+            favAsk = null;
+            if (favWatched) FavBuild();
+        }
+
+        /// <summary>Logged off: what the line said last was for that character, and so was a question that was open.</summary>
+        void FavLogoff()
+        {
+            favSaid = "";
+            FavChanged();
+        }
+
+        /// <summary>
+        /// The window's two save buttons: the marked spot, or the spot you stand on (here), kept under the name
+        /// in the box. With no name, a marked spot keeps the name it has. True when it was saved: the window
+        /// empties the box. Nothing is said in chat; the line under the list says what happened.
+        /// </summary>
+        public bool FavSave(string name, bool here)
+        {
+            favAsk = null;
+            name = FavName(name);
+            AcPos pos;
+            bool hasZ = true;
+            if (here)
+            {
+                double heading;
+                if (!game.TryGetPlayer(out pos, out heading)) return FavSay("Can't read your position yet.");
+                if (name.Length == 0) return FavSay("Type a name for this spot first.");
+            }
+            else
+            {
+                if (target == null) return FavSay("Nothing is marked. Save here keeps the spot you stand on.");
+                if (target.Kind == PlaceKind.Dungeon) return FavSay("A dungeon has no single spot to save. Mark something inside it instead.");
+                if (name.Length == 0) name = FavName(target.Name);
+                pos = target.Pos;
+                hasZ = target.HasZ;
+            }
+            if (PlaceTable.Normalize(name).Length == 0) return FavSay("A name needs a letter or a digit in it.");
+            SyncSaved();
+            bool replaced = Saved.Put(name, pos, hasZ, table.GroupOf(pos));
+            try { Saved.Save(); }
+            catch (Exception ex) { return FavSay("Couldn't write the saved places file: " + ex.Message); }
+            FavSay((replaced ? "Updated \"" : "Saved \"") + name + "\": " + (here ? "the spot you stand on." : "the marked spot."));
+            return true;
+        }
+
+        /// <summary>Puts a line under the list. False, for the caller that has nothing more to do.</summary>
+        bool FavSay(string what)
+        {
+            favSaid = what;
+            FavBuild();
+            return false;
+        }
+
+        /// <summary>A name as typed, made fit for a line of the file: no tabs or line breaks, one space between words.</summary>
+        static string FavName(string s)
+        {
+            StringBuilder b = new StringBuilder();
+            foreach (char c in s ?? "")
+            {
+                if (!char.IsWhiteSpace(c) && !char.IsControl(c)) b.Append(c);
+                else if (b.Length > 0 && b[b.Length - 1] != ' ') b.Append(' ');
+            }
+            return b.ToString().TrimEnd();
+        }
+
+        /// <summary>
+        /// A click on one cell of a row. On the row's button: the first click asks ("Sure?"), a second one on the
+        /// same row forgets the place. Anywhere else on a row: the place is marked, and nothing is forgotten.
+        /// </summary>
+        public void FavClick(int row, int column)
+        {
+            if (row < 0 || row >= favRows.Count) return;
+            string key = favRows[row].Key;
+            bool sure = favAsk == key;
+            favAsk = null;
+            favSaid = "";
+            SyncSaved();                // (another game window may have changed the list since it was drawn)
+            Place p = null;
+            foreach (Place x in Saved.Items)
+                if (x.Key == key) { p = x; break; }
+            if (p == null) favSaid = "That one is gone: another game window forgot it.";
+            else if (column != FavGoColumn) SetTarget(p);
+            else if (!sure) favAsk = key;
+            else
+            {
+                Saved.Items.Remove(p);
+                try
+                {
+                    Saved.Save();
+                    favSaid = "Forgot \"" + p.Name + "\".";
+                }
+                catch (Exception ex) { favSaid = "Couldn't write the saved places file: " + ex.Message; }
+            }
+            FavBuild();
+        }
+
+        /// <summary>
+        /// Makes the window's list anew from the saved places, and the line under it. The window hears of it
+        /// when anything in them changed.
+        /// </summary>
+        void FavBuild()
+        {
+            AcPos me; double heading;
+            bool have = game.TryGetPlayer(out me, out heading);
+            List<FavRow> next = new List<FavRow>();
+            string asked = null;
+            foreach (Place p in Saved.Items)
+            {
+                FavRow r = new FavRow();
+                r.Key = p.Key;
+                r.Name = TextFit.Cut(p.Name, WindowLayout.ColFav - WindowLayout.Slack);
+                r.Where = WhereOf(p, WindowLayout.ColFavWhere);
+                bool viaEntrance;
+                double away = table.DistanceTo(p, have, me, out viaEntrance);
+                r.Distance = away < double.MaxValue ? Geo.FormatDistance(away, Settings.Yards) : "?";
+                bool mine = favAsk == p.Key;
+                r.Action = mine ? FavSureWord : FavForgetWord;
+                if (mine) asked = p.Name;
+                next.Add(r);
+            }
+            string line = asked != null ? "Click " + FavSureWord + " to forget \"" + asked + "\". A click anywhere else keeps it."
+                        : favSaid.Length > 0 ? favSaid
+                        : next.Count == 0 ? FavNone
+                        : next.Count.ToString(CultureInfo.InvariantCulture) + (next.Count == 1 ? " favorite" : " favorites")
+                          + ", shared by your characters on this server. Click one to mark it.";
+            line = TextFit.Cut(line, WindowLayout.Inner - WindowLayout.Slack);
+            bool same = line == FavLine && next.Count == favRows.Count;
+            for (int i = 0; same && i < next.Count; i++)
+                same = next[i].Key == favRows[i].Key && next[i].Name == favRows[i].Name && next[i].Where == favRows[i].Where
+                    && next[i].Distance == favRows[i].Distance && next[i].Action == favRows[i].Action;
+            if (same) return;
+            favRows = next;
+            FavLine = line;
+            RaiseChanged();
         }
 
         // ------------------------------------------------------------------ options
@@ -679,8 +888,15 @@ namespace WaypointMarker
                 case "click": Settings.ClickCoords = on; break;
                 case "snap": Settings.Snap = on; break;
                 case "npcs": Settings.Npcs = on; break;
+                case "autostart": Settings.AutoStart = on; break;
             }
             Touch();
+            if (what == "autostart")
+            {
+                Out(on ? "A quest that an NPC with a ! hands you starts by itself: the marker goes to its next step."
+                       : "A quest that an NPC with a ! hands you is shown in chat with what it pays: click its name to start it.");
+                return true;
+            }
             if (what == "npcs")
             {
                 Out(on ? "NPCs around you: a ! over each one that has a quest you can take, a ? over each one that waits for something you have. Green or gray: that quest is below your level."
@@ -947,6 +1163,7 @@ namespace WaypointMarker
         {
             TrackLogoff();
             XpLogoff();
+            FavLogoff();
             SafeClear();
             NpcLogoff();
             haveMe = false;
@@ -2059,7 +2276,7 @@ namespace WaypointMarker
         /// </summary>
         void GameLine(string text)
         {
-            QuestChat(text);
+            QuestHears(text);
             if (string.IsNullOrEmpty(text) || text.Length > 160 || text[0] == '[') return;
             if (text.StartsWith("You have attuned your spirit to this Lifestone", StringComparison.Ordinal))
             {

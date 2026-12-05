@@ -9,12 +9,33 @@
         <control progid="DecalControls.PushButton" name="btnSel" left="8" top="46" width="164" height="20" text="Mark selected" />
         <control progid="DecalControls.PushButton" name="btnHere" left="177" top="46" width="165" height="20" text="Mark here" />
         <control progid="DecalControls.PushButton" name="btnClear" left="347" top="46" width="165" height="20" text="Clear" />
-        <control progid="DecalControls.Edit" name="txtFind" left="8" top="74" width="430" height="18" text="" />
-        <control progid="DecalControls.PushButton" name="btnFind" left="444" top="73" width="68" height="20" text="Find" />
-        <control progid="DecalControls.List" name="lstResults" left="8" top="98" width="504" height="214">
-          <column progid="DecalControls.TextColumn" name="colName" fixedwidth="270" />
-          <column progid="DecalControls.TextColumn" name="colWhere" fixedwidth="152" />
-          <column progid="DecalControls.TextColumn" name="colDist" fixedwidth="46" />
+        <control progid="DecalControls.Notebook" name="nbMark" left="8" top="70" width="504" height="242">
+          <page label="Find">
+            <control progid="DecalControls.FixedLayout" clipped="">
+              <control progid="DecalControls.Edit" name="txtFind" left="0" top="4" width="430" height="18" text="" />
+              <control progid="DecalControls.PushButton" name="btnFind" left="436" top="3" width="68" height="20" text="Find" />
+              <control progid="DecalControls.List" name="lstResults" left="0" top="28" width="504" height="196">
+                <column progid="DecalControls.TextColumn" name="colName" fixedwidth="270" />
+                <column progid="DecalControls.TextColumn" name="colWhere" fixedwidth="152" />
+                <column progid="DecalControls.TextColumn" name="colDist" fixedwidth="46" />
+              </control>
+            </control>
+          </page>
+          <page label="Favorites">
+            <control progid="DecalControls.FixedLayout" clipped="">
+              <control progid="DecalControls.StaticText" name="lblFavName" left="0" top="6" width="40" height="16" text="Name:" />
+              <control progid="DecalControls.Edit" name="txtFav" left="42" top="4" width="306" height="18" text="" />
+              <control progid="DecalControls.PushButton" name="btnFavMark" left="354" top="3" width="72" height="20" text="Save mark" />
+              <control progid="DecalControls.PushButton" name="btnFavHere" left="432" top="3" width="72" height="20" text="Save here" />
+              <control progid="DecalControls.List" name="lstFav" left="0" top="28" width="504" height="176">
+                <column progid="DecalControls.TextColumn" name="colFavName" fixedwidth="240" />
+                <column progid="DecalControls.TextColumn" name="colFavWhere" fixedwidth="132" />
+                <column progid="DecalControls.TextColumn" name="colFavDist" fixedwidth="46" />
+                <column progid="DecalControls.TextColumn" name="colFavGo" fixedwidth="43" />
+              </control>
+              <control progid="DecalControls.StaticText" name="lblFav" left="0" top="207" width="504" height="16" text="No favorites yet. Mark a spot or stand on it, type a name, and save it." />
+            </control>
+          </page>
         </control>
       </control>
     </page>

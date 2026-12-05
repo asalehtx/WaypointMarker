@@ -32,6 +32,11 @@ namespace WaypointMarker
         public bool Routes;                 // show the fast way to a far target: portals and recalls, step by step
         public bool Snap;                   // a step that has you kill something: the marker goes on the nearest one in sight
         public bool Npcs;                   // 1.12: an icon over each NPC around you that has a quest for you or waits for you
+        // A quest that one of them hands you: shown in chat with a link that starts it, or (on) started for you.
+        // Off unless you turn it on, since 1.15. (1.14 came with it on and wrote "AutoStart=true" into every
+        // settings file without being asked. That key is no longer read, so the "on" nobody chose doesn't
+        // stick; the setting has its own key now.)
+        public bool AutoStart;
         public int Reach;                   // m; every other one of them this close to you gets a diamond of its own (0 = none does)
         // The quest tracker's Refresh sends /myquests to the server for you, once per click. On unless you turn it
         // off: it is the one thing this plugin can send, and with it off the plugin sends nothing at all.
@@ -77,6 +82,7 @@ namespace WaypointMarker
             Routes = true;
             Snap = true;
             Npcs = true;
+            AutoStart = false;
             Reach = DefaultReach;
             TrackSend = true;
             XpBonus = 0;
@@ -136,6 +142,7 @@ namespace WaypointMarker
             l.Add("Routes=" + B(Routes));
             l.Add("Snap=" + B(Snap));
             l.Add("Npcs=" + B(Npcs));
+            l.Add("AutoStartQuests=" + B(AutoStart));
             l.Add("Reach=" + Reach.ToString(CultureInfo.InvariantCulture));
             l.Add("Quest=" + Quest.Replace('\n', ' ').Replace('\r', ' '));
             l.Add("TrackerRefreshSends=" + B(TrackSend));
@@ -179,6 +186,7 @@ namespace WaypointMarker
                     case "Routes": Routes = P(v, Routes); break;
                     case "Snap": Snap = P(v, Snap); break;
                     case "Npcs": Npcs = P(v, Npcs); break;
+                    case "AutoStartQuests": AutoStart = P(v, AutoStart); break;
                     case "Reach": Reach = I(v, Reach); break;
                     case "Quest": Quest = v; break;
                     case "TrackerRefreshSends": TrackSend = P(v, TrackSend); break;

@@ -309,6 +309,41 @@ public static partial class Tests
             && xpLine.Top >= xp.Top + xp.Height && xpLine.Top + xpLine.Height <= h - 46 && xpLine.Text == "" && xpLine.Top == line.Top, xpLine.Text);
         Check("what the line can say fits it", TextFit.Width(Engine.XpNoLevel) <= WindowLayout.Inner - WindowLayout.Slack
             && TextFit.Width("Level 275: 54 open. " + Engine.XpNoList) <= WindowLayout.Inner - WindowLayout.Slack);
+
+        // 1.15: the Main page has two tabs of its own under the marked spot's lines and the mark buttons: Find
+        // (the search box and its list, as before) and Favorites (a box for a name, Save mark and Save here,
+        // the saved places, a line under them)
+        Ctl mk = Named(all, "nbMark"), target = Named(all, "lblTarget"), dist = Named(all, "lblDistance");
+        Check("the Main page's own notebook stands under the two lines and the three mark buttons, as wide as the lists, down to where the other pages end", mk.Kind == "Notebook"
+            && mk.Page == "Main" && mk.Book == null && mk.Left == 8 && mk.Width == WindowLayout.Inner && target.Page == "Main" && dist.Page == "Main" && target.Book == null && dist.Book == null
+            && mk.Top >= Named(all, "btnSel").Top + Named(all, "btnSel").Height && mk.Top >= Named(all, "btnHere").Top + Named(all, "btnHere").Height
+            && mk.Top >= Named(all, "btnClear").Top + Named(all, "btnClear").Height && Named(all, "btnSel").Book == null && Named(all, "btnHere").Book == null && Named(all, "btnClear").Book == null
+            && mk.Top + mk.Height == line.Top + line.Height && mk.Top + mk.Height <= h - 46, mk.Top + "+" + mk.Height);
+        Check("its two tabs, in the engine's order: Find, Favorites", mk.Pages.Count == 2 && mk.Pages[0] == Engine.MarkTabs[0] && mk.Pages[1] == Engine.MarkTabs[1]
+            && string.Join(" ", mk.Pages.ToArray()) == "Find Favorites", string.Join(" ", mk.Pages.ToArray()));
+        Ctl findBox = Named(all, "txtFind"), findButton = Named(all, "btnFind");
+        Check("Find has the search box, its button and the places list, as the Main page had them", places.Book == mk && places.Inner == "Find" && findBox.Book == mk && findBox.Inner == "Find"
+            && findButton.Book == mk && findButton.Inner == "Find" && findBox.Kind == "Edit" && findButton.Text == "Find" && findBox.Left == 0 && findBox.Left + findBox.Width <= findButton.Left
+            && findButton.Left + findButton.Width == mk.Width && findBox.Top + findBox.Height <= places.Top && findButton.Top + findButton.Height <= places.Top && places.Left == 0
+            && places.Top + places.Height == mk.Height - TabStrip && places.Height >= 190, places.Top + "+" + places.Height);
+        Ctl fav = Named(all, "lstFav"), favBox = Named(all, "txtFav"), favMark = Named(all, "btnFavMark"), favHere = Named(all, "btnFavHere"), favLine = Named(all, "lblFav");
+        Check("Favorites has its list: the name, where, how far, the button; as wide as the other lists, clear of the scroll bar", fav.Kind == "List" && fav.Page == "Main" && fav.Book == mk
+            && fav.Inner == "Favorites" && fav.Left == 0 && fav.Width == WindowLayout.Inner && fav.Height >= 170
+            && Same(fav.Columns, WindowLayout.ColFav, WindowLayout.ColFavWhere, WindowLayout.ColFavDist, WindowLayout.ColFavGo) && WindowLayout.ListNeeds(fav.Columns.ToArray()) <= fav.Width,
+            string.Join("+", fav.Columns.ConvertAll<string>(delegate(int c) { return c.ToString(); }).ToArray()));
+        Check("the button's column is the one the engine takes clicks in, and the one the window colors", fav.Columns.Count == Engine.FavGoColumn + 1 && Engine.FavGoColumn == Engine.TrackGoColumn);
+        Ctl favName = Named(all, "lblFavName");
+        Check("over it: \"Name:\", the box for it, then Save mark, then Save here, side by side", favBox.Kind == "Edit" && favMark.Kind == "PushButton" && favHere.Kind == "PushButton"
+            && favBox.Book == mk && favMark.Book == mk && favHere.Book == mk && favBox.Inner == "Favorites" && favMark.Inner == "Favorites" && favHere.Inner == "Favorites"
+            && favName.Kind == "StaticText" && favName.Book == mk && favName.Inner == "Favorites" && favName.Text == "Name:" && favName.Left == 0
+            && favName.Left + favName.Width <= favBox.Left && favName.Top + favName.Height <= fav.Top && favName.Top >= favBox.Top
+            && favBox.Left + favBox.Width <= favMark.Left && favMark.Left + favMark.Width <= favHere.Left && favHere.Left + favHere.Width == mk.Width
+            && favMark.Text == "Save mark" && favHere.Text == "Save here" && favMark.Width == favHere.Width && favBox.Width >= 300
+            && favBox.Top + favBox.Height <= fav.Top && favMark.Top + favMark.Height <= fav.Top && favHere.Top + favHere.Height <= fav.Top
+            && favBox.Top == findBox.Top && favBox.Height == findBox.Height && favMark.Top == findButton.Top && fav.Top == places.Top, favBox.Width + " " + favMark.Left + " " + favHere.Left);
+        Check("under it: a line the code fits, which starts out saying how to get a favorite", favLine.Kind == "StaticText" && favLine.Book == mk && favLine.Inner == "Favorites" && favLine.Left == 0
+            && favLine.Width == WindowLayout.Inner && favLine.Top >= fav.Top + fav.Height && favLine.Top + favLine.Height <= mk.Height - TabStrip && favLine.Text == Engine.FavNone
+            && new Engine(new FakeGame(), new FakeDrawer()).FavLine == Engine.FavNone, favLine.Text);
     }
 
     /// <summary>A kill task whose kill step is longer than the window's two lines, counted through the engine.</summary>
@@ -475,5 +510,404 @@ public static partial class Tests
         Check("your own long name: the window's line is cut, the marker's isn't", e.TargetLine.EndsWith("...") && TextFit.Width(e.TargetLine) <= room
             && e.Target.Name.EndsWith("came back for"), e.TargetLine);
         e.Command("clear");
+    }
+    // ============================================================================================
+    // 1.15: Favorites, the second tab under Main. The saved places as a list: a box for a name, Save mark and
+    // Save here, a click on a row marks it, Forget asks before it forgets. The same places as /wp save,
+    // /wp forget and /wp places: one file for a server.
+
+    /// <summary>A row of the Favorites list as the player reads it: "name | where | how far [button]".</summary>
+    static string FavLineOf(Engine e, int row)
+    {
+        FavRow r = e.FavRows[row];
+        return r.Name + " | " + r.Where + " | " + r.Distance + " [" + r.Action + "]";
+    }
+
+    /// <summary>The buttons of every row, in order: F for Forget, S for Sure?.</summary>
+    static string FavButtons(Engine e)
+    {
+        string s = "";
+        foreach (FavRow r in e.FavRows) s += r.Action == Engine.FavForgetWord ? "F" : r.Action == Engine.FavSureWord ? "S" : "?";
+        return s;
+    }
+
+    static void FavoritesTests()
+    {
+        section = "favorites (1.15)";
+        FakeGame g; FakeDrawer d;
+        Engine e = NewEngine(out g, out d);
+        e.Settings.Routes = false;
+        string file = Path.Combine(tmpDir, "YourServer_favorites.txt");
+        e.Saved.Load(file);
+        e.RegroupSaved();
+        AcPos emily = new AcPos(0xBC9E0100, 9.52482, 108.187, 70.005);
+        AcPos spot = emily.Offset(0, -100, 0);
+        spot.Cell = 0xBC9E0019;
+        g.Me = spot;
+        int t = Run(e, 0, 300);
+        int heard = 0;
+        e.Changed += delegate { heard++; };
+        double room = WindowLayout.Inner - WindowLayout.Slack;
+
+        Check("the two tabs under Main, and the list's button", string.Join(" ", Engine.MarkTabs) == "Find Favorites" && Engine.FavForgetWord == "Forget" && Engine.FavSureWord == "Sure?"
+            && Engine.FavGoColumn == 3);
+        Check("nothing saved yet: no rows, and the line says how to get one", e.FavRows.Count == 0 && e.FavLine == Engine.FavNone
+            && e.FavLine == "No favorites yet. Mark a spot or stand on it, type a name, and save it.");
+        e.FavWatch(true);
+        Check("the tab is opened: still nothing", e.FavRows.Count == 0 && e.FavLine == Engine.FavNone && heard == 0);
+
+        // ---- Save here
+        int chat = g.Chat.Count;
+        Check("Save here with a name in the box: kept", e.FavSave("Hunting Spot by the Bridge", true));
+        Check("...one row: the name, where it is, how far, and its button", e.FavRows.Count == 1 && FavLineOf(e, 0) == "Hunting Spot by the Bridge | " + spot.MapText + " | 0 m [Forget]",
+            e.FavRows.Count > 0 ? FavLineOf(e, 0) : "no rows");
+        Check("...the line says what was kept; nothing in chat; the window hears of it", e.FavLine == "Saved \"Hunting Spot by the Bridge\": the spot you stand on." && g.Chat.Count == chat && heard > 0,
+            e.FavLine);
+        Check("...it is a saved place like any other: in the file, with its height, and /wp finds it", File.ReadAllText(file).Contains("Hunting Spot by the Bridge\tBC9E0019\t")
+            && e.Saved.Items.Count == 1 && e.Saved.Items[0].HasZ && e.Saved.Items[0].Kind == PlaceKind.Saved && e.Saved.Items[0].Pos.Cell == spot.Cell
+            && Math.Abs(e.Saved.Items[0].Pos.Y - spot.Y) < 0.01, File.ReadAllText(file));
+        Check("...and the marker is left alone: nothing was marked, nothing is", !e.HasTarget);
+        Check("no name for the spot you stand on: asked for one, nothing kept", !e.FavSave("", true) && e.FavLine == "Type a name for this spot first." && !e.FavSave("  \t ", true)
+            && !e.FavSave(null, true) && e.FavRows.Count == 1 && e.Saved.Items.Count == 1, e.FavLine);
+        Check("a name with no letter or digit in it: not kept", !e.FavSave("?!...", true) && e.FavLine == "A name needs a letter or a digit in it." && e.FavRows.Count == 1, e.FavLine);
+        Check("tabs, line breaks, other control characters and runs of spaces in a name become one space; spaces around it go", e.FavSave("  Farm\t spot \r\n\u0001two\u0002  ", true) && e.FavRows.Count == 2
+            && e.FavRows[1].Name == "Farm spot two" && e.Saved.Items[1].Name == "Farm spot two" && e.FavLine == "Saved \"Farm spot two\": the spot you stand on.", e.FavLine);
+        AcPos moved = spot.Offset(30, 40, 0);
+        g.Me = moved;
+        Check("the same name again, in any case: the place is moved, not doubled, and the line says so", e.FavSave("hunting spot BY the bridge", true) && e.FavRows.Count == 2
+            && e.FavLine == "Updated \"hunting spot BY the bridge\": the spot you stand on." && e.Saved.Items[0].Name == "hunting spot BY the bridge"
+            && Math.Abs(e.Saved.Items[0].Pos.X - moved.X) < 0.01 && FavLineOf(e, 0) == "hunting spot BY the bridge | " + moved.MapText + " | 0 m [Forget]"
+            && FavLineOf(e, 1) == "Farm spot two | " + spot.MapText + " | 50 m [Forget]", e.FavLine + " / " + FavLineOf(e, 1));
+
+        // ---- Save mark
+        Check("Save mark with nothing marked: says so, and what would do", !e.FavSave("Nowhere", false) && e.FavLine == "Nothing is marked. Save here keeps the spot you stand on."
+            && e.FavRows.Count == 2, e.FavLine);
+        e.Command("Emily Yarow");
+        chat = g.Chat.Count;
+        Check("Save mark with no name: the marked place under the name it has", e.FavSave("", false) && e.FavRows.Count == 3 && e.FavRows[2].Name == "Emily Yarow"
+            && e.FavLine == "Saved \"Emily Yarow\": the marked spot." && e.Saved.Items[2].Pos.Cell == emily.Cell && Math.Abs(e.Saved.Items[2].Pos.X - emily.X) < 0.01
+            && g.Chat.Count == chat, e.FavLine);
+        Check("...the marker stays on what was marked", e.HasTarget && e.Target.Name == "Emily Yarow" && e.Target.Kind == PlaceKind.Npc);
+        Check("Save mark with a name: the marked place under that name, where you stand or not", e.FavSave("Aug trainer", false) && e.FavRows.Count == 4
+            && e.Saved.Find("aug trainer") != null && e.Saved.Find("aug trainer").Pos.Cell == emily.Cell && e.FavLine == "Saved \"Aug trainer\": the marked spot.", e.FavLine);
+        Check("...a name that is only spaces counts as none", e.FavSave("   ", false) && e.FavRows.Count == 4 && e.FavLine == "Updated \"Emily Yarow\": the marked spot.", e.FavLine);
+        e.Command("here My  own   spot");
+        Check("(a mark with a name of your own, typed with runs of spaces in it)", e.HasTarget && e.Target.Kind == PlaceKind.Custom && e.Target.Name == "My  own   spot", e.Target.Name);
+        Check("Save mark with no name tidies the name the mark has, like one typed into the box", e.FavSave("", false) && e.FavRows.Count == 5 && e.FavRows[4].Name == "My own spot"
+            && e.Saved.Items[4].Name == "My own spot" && e.FavLine == "Saved \"My own spot\": the marked spot.", e.FavLine);
+        e.Command("forget my own spot");
+        e.Command("24.9N 48.5E");
+        Check("(map coordinates marked: a spot with no height on record)", e.HasTarget && !e.Target.HasZ);
+        Check("Save mark keeps it as that: no height made up for it", e.FavSave("Flat place", false) && !e.Saved.Find("flat place").HasZ
+            && File.ReadAllText(file).Contains("\tflat") && e.FavRows[4].Where == "24.9N 48.5E", File.ReadAllText(file));
+        e.Command("forget flat place");
+        Check("(four again)", e.FavRows.Count == 4 && !File.ReadAllText(file).Contains("\tflat"));
+        e.Command("clear");
+
+        // ---- how far: kept up to date once a second while the tab is open, and not while it is closed
+        g.Me = emily.Offset(0, -60, 0);
+        g.Me.Cell = 0xBC9E0019;
+        List<FavRow> before = e.FavRows;
+        heard = 0;
+        t = Run(e, t + 16, 1100);
+        Check("you walk: the distances follow within a second, and the window hears of it", e.FavRows[2].Distance == "60 m" && e.FavRows[3].Distance == "60 m"
+            && !ReferenceEquals(before, e.FavRows) && heard > 0, FavLineOf(e, 2));
+        before = e.FavRows;
+        t = Run(e, t + 16, 2200);
+        Check("you stand still: the list is left as it is, not made anew every second", ReferenceEquals(before, e.FavRows));
+        g.Me = emily.Offset(0, -20, 0);
+        g.Me.Cell = 0xBC9E0019;
+        e.FavWatch(false);
+        Check("the tab is closed: the list is left as it was at that moment", ReferenceEquals(before, e.FavRows));
+        t = Run(e, t + 16, 2200);
+        Check("...and nothing is worked out for a list nobody looks at", ReferenceEquals(before, e.FavRows) && e.FavRows[2].Distance == "60 m");
+        e.Command("here");
+        e.Command("save While closed");
+        Check("...not for a place saved by command either", ReferenceEquals(before, e.FavRows) && e.Saved.Items.Count == 5);
+        e.Command("forget while closed");
+        e.Command("clear");
+        Check("...or forgotten by one", ReferenceEquals(before, e.FavRows) && e.Saved.Items.Count == 4);
+        e.FavWatch(true);
+        Check("...opened again: up to date at once", e.FavRows[2].Distance == "20 m" && !ReferenceEquals(before, e.FavRows), FavLineOf(e, 2));
+        Check("...and the line is back to how many there are", e.FavLine == "4 favorites, shared by your characters on this server. Click one to mark it.", e.FavLine);
+        before = e.FavRows;
+        e.FavWatch(true);
+        Check("(told twice that it is open: nothing to do)", ReferenceEquals(before, e.FavRows));
+        e.Settings.Yards = true;
+        t = Run(e, t + 16, 1100);
+        Check("yards instead of meters: the list follows", e.FavRows[2].Distance == "22 yd", FavLineOf(e, 2));
+        e.Settings.Yards = false;
+        g.HavePlayer = false;
+        t = Run(e, t + 16, 1100);
+        Check("the game won't say where you are: a question mark for every distance", e.FavRows[0].Distance == "?" && e.FavRows[3].Distance == "?", FavLineOf(e, 0));
+        Check("...and Save here says it can't", !e.FavSave("Somewhere", true) && e.FavLine == "Can't read your position yet." && e.FavRows.Count == 4, e.FavLine);
+        g.HavePlayer = true;
+        t = Run(e, t + 16, 1100);
+
+        // ---- a click on a row marks it
+        chat = g.Chat.Count;
+        e.FavClick(1, 0);
+        Check("a click on a row's name marks the place, and chat says so like for any mark", e.HasTarget && e.Target.Name == "Farm spot two" && e.Target.Kind == PlaceKind.Saved
+            && g.Chat.Count > chat && g.Chat[chat].StartsWith("[WP] Marked Farm spot two", StringComparison.Ordinal), g.Last);
+        e.FavClick(2, 1);
+        Check("...on where it is", e.Target.Name == "Emily Yarow" && e.Target.Kind == PlaceKind.Saved);
+        e.FavClick(0, 2);
+        Check("...on how far", e.Target.Name == "hunting spot BY the bridge");
+        e.FavClick(-1, 0);
+        e.FavClick(4, 0);
+        e.FavClick(99, Engine.FavGoColumn);
+        Check("a click on no row: nothing", e.Target.Name == "hunting spot BY the bridge" && e.FavRows.Count == 4 && FavButtons(e) == "FFFF");
+        Check("the line is plain again after a mark", e.FavLine == "4 favorites, shared by your characters on this server. Click one to mark it.", e.FavLine);
+
+        // ---- Forget asks first
+        e.FavClick(1, Engine.FavGoColumn);
+        Check("a click on Forget asks: that row's button says Sure?, the line says what a second click does, nothing is forgotten, the marker stays", FavButtons(e) == "FSFF"
+            && e.FavLine == "Click Sure? to forget \"Farm spot two\". A click anywhere else keeps it." && e.Saved.Items.Count == 4 && e.Target.Name == "hunting spot BY the bridge", e.FavLine);
+        e.FavClick(2, Engine.FavGoColumn);
+        Check("a click on another row's Forget: that one asks now, the first is back to Forget", FavButtons(e) == "FFSF"
+            && e.FavLine == "Click Sure? to forget \"Emily Yarow\". A click anywhere else keeps it.", e.FavLine);
+        e.FavClick(2, 0);
+        Check("a click on the row itself: it is marked, and nothing asks any more", FavButtons(e) == "FFFF" && e.Target.Name == "Emily Yarow" && e.Saved.Items.Count == 4
+            && e.FavLine == "4 favorites, shared by your characters on this server. Click one to mark it.", e.FavLine);
+        e.FavClick(1, Engine.FavGoColumn);
+        t = Run(e, t + 16, 3300);
+        Check("the question waits while you think", FavButtons(e) == "FSFF");
+        e.FavWatch(true);
+        Check("...and while the window says again that the tab is open, as it does all the time", FavButtons(e) == "FSFF"
+            && e.FavLine == "Click Sure? to forget \"Farm spot two\". A click anywhere else keeps it.", e.FavLine);
+        e.FavClick(1, Engine.FavGoColumn);
+        Check("Forget, then Sure?: gone from the list and from the file, and the line says so", e.FavRows.Count == 3 && FavButtons(e) == "FFF" && e.FavRows[1].Name == "Emily Yarow"
+            && e.FavLine == "Forgot \"Farm spot two\"." && !File.ReadAllText(file).Contains("Farm spot two") && File.ReadAllText(file).Contains("Aug trainer"), e.FavLine);
+        Check("...the marker stays where it was", e.Target.Name == "Emily Yarow");
+        e.FavClick(0, Engine.FavGoColumn);
+        Check("(asked about the first)", FavButtons(e) == "SFF");
+        Check("something saved in between: the question is off", e.FavSave("Third", true) && FavButtons(e) == "FFFF" && e.Saved.Items.Count == 4);
+        e.FavClick(0, Engine.FavGoColumn);
+        Check("...so the next click on Forget asks again", FavButtons(e) == "SFFF" && e.Saved.Items.Count == 4);
+        e.FavSave("", true);
+        Check("a save that came to nothing: the question is off as well", FavButtons(e) == "FFFF" && e.FavLine == "Type a name for this spot first.");
+        e.FavClick(0, Engine.FavGoColumn);
+        e.FavWatch(false);
+        e.FavWatch(true);
+        Check("the tab closed and opened: the question is off, and so is what the line said last", FavButtons(e) == "FFFF"
+            && e.FavLine == "4 favorites, shared by your characters on this server. Click one to mark it.", e.FavLine);
+        e.FavClick(0, Engine.FavGoColumn);
+        Check("...and Forget asks again", FavButtons(e) == "SFFF" && e.Saved.Items.Count == 4);
+
+        // ---- the same places as the commands have
+        chat = g.Chat.Count;
+        e.Command("forget third");
+        Check("/wp forget takes a row off the list at once, and a question that was open is off", e.FavRows.Count == 3 && FavButtons(e) == "FFF" && g.Chat[chat] == "[WP] Forgot \"third\".", g.Last);
+        e.Command("save Cart");
+        Check("/wp save puts one on it at once", e.FavRows.Count == 4 && e.FavRows[3].Name == "Cart" && g.Last == "[WP] Saved \"Cart\". /wp Cart marks it again.", g.Last);
+        chat = g.Chat.Count;
+        e.Command("favorites");
+        Check("/wp favorites lists them in chat, like /wp places", g.Chat.Count == chat + 1 && g.Chat[chat].StartsWith("[WP] Saved places: ", StringComparison.Ordinal)
+            && g.Chat[chat].IndexOf(">Cart</Tell>", StringComparison.Ordinal) > 0 && g.Chat[chat].IndexOf(">Aug trainer</Tell>", StringComparison.Ordinal) > 0, g.Last);
+        chat = g.Chat.Count;
+        e.Command("places");
+        Check("...word for word", g.Chat.Count == chat + 1 && g.Chat[chat] == g.Chat[chat - 1]);
+        e.Command("forget cart");
+        e.Command("forget aug trainer");
+        e.Command("forget emily yarow");
+        Check("one left: \"1 favorite\"", e.FavRows.Count == 1 && e.FavLine == "1 favorite, shared by your characters on this server. Click one to mark it.", e.FavLine);
+
+        // ---- another game window on this PC changes the file
+        SavedPlaces other = new SavedPlaces();
+        other.Load(file);
+        other.Put("From the other window", AcPos.FromMap(1, 2, 0), false, 0);
+        other.Save();
+        t = Run(e, t + 16, 1100);
+        Check("a place saved by another game window shows up within a second", e.FavRows.Count == 2 && e.FavRows[1].Name == "From the other window" && e.FavRows[1].Where == "1.0N 2.0E",
+            e.FavRows.Count > 1 ? FavLineOf(e, 1) : "one row");
+        e.FavClick(1, Engine.FavGoColumn);
+        Check("(asked about it)", FavButtons(e) == "FS");
+        other.Remove("From the other window");
+        other.Save();
+        Place markedBefore = e.Target;
+        e.FavClick(1, Engine.FavGoColumn);
+        Check("the other window forgot it before your second click: nothing to forget, the line says why, the list is right again", e.FavRows.Count == 1 && FavButtons(e) == "F"
+            && e.FavLine == "That one is gone: another game window forgot it." && ReferenceEquals(markedBefore, e.Target), e.FavLine);
+        other.Put("Gone in a moment", AcPos.FromMap(3, 4, 0), false, 0);
+        other.Save();
+        t = Run(e, t + 16, 1100);
+        e.FavClick(1, Engine.FavGoColumn);
+        other.Remove("Gone in a moment");
+        other.Save();
+        t = Run(e, t + 16, 1100);
+        Check("...or while the question was open: it is off, and the list is right", e.FavRows.Count == 1 && FavButtons(e) == "F"
+            && e.FavLine == "1 favorite, shared by your characters on this server. Click one to mark it.", e.FavLine);
+        other.Put("Clicked too late", AcPos.FromMap(5, 6, 0), false, 0);
+        other.Save();
+        t = Run(e, t + 16, 1100);
+        other.Remove("Clicked too late");
+        other.Save();
+        markedBefore = e.Target;
+        e.FavClick(1, 0);
+        Check("a click to mark one that is gone: nothing is marked anew", ReferenceEquals(markedBefore, e.Target) && e.FavRows.Count == 1 && e.FavLine == "That one is gone: another game window forgot it.");
+        other.Put("Theirs", AcPos.FromMap(7, 8, 0), false, 0);
+        other.Save();
+        Check("the other window saved a place a moment before you save one: both are kept, in the list and in the file", e.FavSave("Mine", true) && e.FavRows.Count == 3
+            && e.FavRows[1].Name == "Theirs" && e.FavRows[2].Name == "Mine" && File.ReadAllText(file).Contains("Theirs\t") && File.ReadAllText(file).Contains("Mine\t"),
+            e.FavRows.Count + " rows");
+        e.FavWatch(false);
+        other.Refresh();
+        other.Put("Saved while your tab was closed", AcPos.FromMap(9, 10, 0), false, 0);
+        other.Save();
+        e.FavWatch(true);
+        Check("a place the other window saved while your tab was closed: there the moment you open it", e.FavRows.Count == 4 && e.FavRows[3].Name == "Saved while your tab was closed");
+        // what the line said last stays; the list still follows the file
+        e.FavClick(3, Engine.FavGoColumn);
+        e.FavClick(3, Engine.FavGoColumn);
+        Check("(the last row forgotten: the line says so)", e.FavRows.Count == 3 && e.FavLine == "Forgot \"Saved while your tab was closed\".");
+        other.Refresh();
+        other.Remove("Mine");
+        other.Save();
+        t = Run(e, t + 16, 1100);
+        Check("the other window forgets the last row while the line still says what you did last: the row goes, the line stays", e.FavRows.Count == 2 && e.FavRows[1].Name == "Theirs"
+            && e.FavLine == "Forgot \"Saved while your tab was closed\".", e.FavRows.Count + " rows / " + e.FavLine);
+        e.FavWatch(false);
+        e.FavWatch(true);
+        // one thing about a row changes and nothing else: the list still follows
+        AcPos east = g.Me.Offset(60, 0, 0), west = g.Me.Offset(-60, 0, 0);
+        other.Refresh();
+        other.Put("Theirs", east, true, 0);
+        other.Save();
+        t = Run(e, t + 16, 1100);
+        string whereEast = e.FavRows[1].Where;
+        before = e.FavRows;
+        Check("(their place is 60 m east of you now)", e.FavRows[1].Distance == "60 m" && whereEast == east.MapText && east.MapText != west.MapText, FavLineOf(e, 1));
+        other.Put("Theirs", west, true, 0);
+        other.Save();
+        t = Run(e, t + 16, 1100);
+        Check("moved to as far on your other side: only where it is has changed, and the list has it", e.FavRows[1].Where == west.MapText && e.FavRows[1].Distance == "60 m"
+            && e.FavRows[1].Name == "Theirs" && !ReferenceEquals(before, e.FavRows), FavLineOf(e, 1));
+        before = e.FavRows;
+        other.Find("theirs").Name = "Theirs!";
+        other.Save();
+        t = Run(e, t + 16, 1100);
+        Check("named anew with the same letters: only the name has changed, and the list has it", e.FavRows[1].Name == "Theirs!" && e.FavRows[1].Key == before[1].Key
+            && e.FavRows[1].Where == west.MapText && !ReferenceEquals(before, e.FavRows) && e.FavLine == "2 favorites, shared by your characters on this server. Click one to mark it.",
+            FavLineOf(e, 1) + " / " + e.FavLine);
+        // two names so long that their rows read the same, at the same spot: told apart all the same
+        string longPart = "The long way round past the old mill and over the two bridges to the place where the road forks for the";
+        string firstLong = longPart + " first time", otherLong = longPart + " second time", thirdLong = longPart + " third time, at last";
+        e.FavSave(firstLong, true);
+        e.FavSave(otherLong, true);
+        Check("(two favorites whose rows read the same: the names are cut before they differ)", e.FavRows.Count == 4 && e.FavRows[2].Name == e.FavRows[3].Name && e.FavRows[2].Where == e.FavRows[3].Where
+            && e.FavRows[2].Distance == e.FavRows[3].Distance && e.FavRows[2].Key != e.FavRows[3].Key && e.FavRows[2].Name.EndsWith("...", StringComparison.Ordinal), FavLineOf(e, 2));
+        e.FavClick(2, Engine.FavGoColumn);
+        string asking = e.FavLine;
+        Check("(asked about the first of the two)", FavButtons(e) == "FFSF" && asking.StartsWith("Click Sure? to forget \"The long way round", StringComparison.Ordinal));
+        e.FavClick(3, Engine.FavGoColumn);
+        Check("asked about the second instead: the line reads the same, and the question has moved to the other row", FavButtons(e) == "FFFS" && e.FavLine == asking, FavButtons(e));
+        e.FavClick(3, Engine.FavGoColumn);
+        Check("...and Sure? forgets that one, not its look-alike", e.FavRows.Count == 3 && e.Saved.Find(firstLong) != null && e.Saved.Find(otherLong) == null);
+        e.FavWatch(false);
+        e.FavWatch(true);
+        before = e.FavRows;
+        other.Refresh();
+        other.Find(firstLong).Key = PlaceTable.Normalize(thirdLong);
+        other.Find(thirdLong).Name = thirdLong;
+        other.Save();
+        t = Run(e, t + 16, 1100);
+        Check("the other window gives that place another name that reads the same in its row: the row is the new place's all the same", e.FavRows.Count == 3
+            && e.FavRows[2].Name == before[2].Name && e.FavRows[2].Key == PlaceTable.Normalize(thirdLong) && e.FavRows[2].Key != before[2].Key && !ReferenceEquals(before, e.FavRows),
+            e.FavRows[2].Key);
+        e.FavClick(2, 0);
+        Check("...a click on it marks the place under its new name", e.HasTarget && e.Target.Name == thirdLong, e.Target == null ? "none" : e.Target.Name);
+        e.Command("forget " + thirdLong);
+        e.Command("forget theirs");
+        e.Command("clear");
+        Check("(one left again)", e.FavRows.Count == 1 && e.Saved.Items.Count == 1, e.FavRows.Count + " rows");
+
+        // ---- long names
+        string longName = "The place where I left the cart with the broken wheel and the three sacks of flour that nobody ever came back for";
+        Check("(a name longer than its column, and than the line)", e.FavSave(longName, true) && TextFit.Width(longName) > room);
+        Check("a long name is cut to its column with dots; the place keeps all of it", e.FavRows[1].Name.EndsWith("...", StringComparison.Ordinal)
+            && TextFit.Width(e.FavRows[1].Name) <= WindowLayout.ColFav - WindowLayout.Slack && longName.StartsWith(e.FavRows[1].Name.Substring(0, e.FavRows[1].Name.Length - 3), StringComparison.Ordinal)
+            && e.Saved.Items[1].Name == longName, e.FavRows[1].Name);
+        Check("...the line that says so is cut to the window", e.FavLine.StartsWith("Saved \"The place where I left the cart", StringComparison.Ordinal) && e.FavLine.EndsWith("...", StringComparison.Ordinal)
+            && TextFit.Width(e.FavLine) <= room, e.FavLine);
+        e.FavClick(1, Engine.FavGoColumn);
+        Check("...and so is the question, which keeps its first words", e.FavLine.StartsWith("Click Sure? to forget \"The place where I left", StringComparison.Ordinal)
+            && e.FavLine.EndsWith("...", StringComparison.Ordinal) && TextFit.Width(e.FavLine) <= room, e.FavLine);
+        e.FavClick(1, Engine.FavGoColumn);
+        Check("(forgotten)", e.FavRows.Count == 1 && e.FavLine.StartsWith("Forgot \"The place where", StringComparison.Ordinal) && TextFit.Width(e.FavLine) <= room);
+        bool fits = TextFit.Width(Engine.FavForgetWord) <= WindowLayout.ColFavGo - WindowLayout.Slack && TextFit.Width(Engine.FavSureWord) <= WindowLayout.ColFavGo - WindowLayout.Slack
+            && TextFit.Width("?") <= WindowLayout.ColFavDist - WindowLayout.Slack && WindowLayout.ColFavDist == WindowLayout.ColDist;
+        foreach (string where in new string[] { "102.0S 102.0W", "101.9N 101.9E", "dungeon" })
+            if (TextFit.Width(where) > WindowLayout.ColFavWhere - WindowLayout.Slack) fits = false;
+        foreach (string line in new string[] { Engine.FavNone, "999 favorites, shared by your characters on this server. Click one to mark it.", "Nothing is marked. Save here keeps the spot you stand on.",
+            "A dungeon has no single spot to save. Mark something inside it instead.", "That one is gone: another game window forgot it.", "A name needs a letter or a digit in it." })
+            if (TextFit.Width(line) > room) fits = false;
+        Check("the buttons, the coordinates and every fixed line fit their places; distances have the column they have in the Find list", fits);
+
+        // ---- inside a dungeon
+        Place deep = null;
+        foreach (Place p in table.All)
+        {
+            if (p.Kind != PlaceKind.Npc || p.Group == 0) continue;
+            List<Entrance> es = table.EntrancesOf(p.Group);
+            double wide = TextFit.Width(table.GroupName(p.Group));
+            if (es != null && es.Count == 1 && es[0].Via.Length == 0 && wide > WindowLayout.ColFavWhere - WindowLayout.Slack && wide <= WindowLayout.ColWhere - WindowLayout.Slack) { deep = p; break; }
+        }
+        Check("(an NPC inside a dungeon with one way in, whose name is too wide for this list's column and not for the Find list's)", deep != null);
+        if (deep != null)
+        {
+            Entrance way = table.EntrancesOf(deep.Group)[0];
+            string dungeon = table.GroupName(deep.Group);
+            g.Me = way.Pos.Offset(0, -200, 0);
+            e.Command(deep.Name);
+            Check("a marked place inside a dungeon is kept; where it is: the dungeon, cut to this list's column; how far: to the way in", e.FavSave("Down below", false) && e.FavRows.Count == 2
+                && e.FavRows[1].Where == TextFit.Cut(dungeon, WindowLayout.ColFavWhere - WindowLayout.Slack) && e.FavRows[1].Where.EndsWith("...", StringComparison.Ordinal)
+                && TextFit.Width(e.FavRows[1].Where) <= WindowLayout.ColFavWhere - WindowLayout.Slack && e.FavRows[1].Distance == "200 m" && e.Saved.Items[1].Group == deep.Group, FavLineOf(e, 1));
+            SearchHit asFound = new SearchHit();
+            asFound.Place = e.Saved.Items[1];
+            Check("...the Find list, with its wider column, has the dungeon's name whole", e.RowWhere(asFound) == dungeon, e.RowWhere(asFound));
+            e.Command(dungeon);
+            Check("(the dungeon itself is marked)", e.HasTarget && e.Target.Kind == PlaceKind.Dungeon);
+            Check("a dungeon as such has no spot: not kept, and the line says what to do", !e.FavSave("The whole dungeon", false)
+                && e.FavLine == "A dungeon has no single spot to save. Mark something inside it instead." && e.FavRows.Count == 2, e.FavLine);
+            g.Me = deep.Pos.Offset(3, 4, 0);
+            Check("Save here inside a dungeon: kept with the dungeon it is in", e.FavSave("Where I stand below", true) && e.FavRows.Count == 3
+                && e.FavRows[2].Where == e.FavRows[1].Where && e.FavRows[2].Distance == "0 m" && e.FavRows[1].Distance == "5 m" && e.Saved.Items[2].Group == deep.Group, FavLineOf(e, 2));
+            e.Command("forget down below");
+            e.Command("forget where i stand below");
+            e.Command("clear");
+            g.Me = spot;
+        }
+
+        // ---- logged off; the next character
+        e.FavSave("", true);
+        e.FavClick(0, Engine.FavGoColumn);
+        Check("(a question open)", FavButtons(e) == "S");
+        e.Logoff();
+        Check("logged off: the question is off at once", FavButtons(e) == "F" && e.FavLine == "1 favorite, shared by your characters on this server. Click one to mark it.", e.FavLine);
+        e.FavSave("", true);
+        Check("(the line says something about the last click)", e.FavLine == "Type a name for this spot first.");
+        e.Logoff();
+        Check("...and so is what the line said last", e.FavLine == "1 favorite, shared by your characters on this server. Click one to mark it.", e.FavLine);
+        e.Saved.Load(file);
+        e.RegroupSaved();
+        Check("logged off and in again: the list is the file's, the question is off, the line is plain", e.FavRows.Count == 1 && FavButtons(e) == "F"
+            && e.FavLine == "1 favorite, shared by your characters on this server. Click one to mark it.", e.FavLine);
+        e.FavSave("", true);
+        e.Logoff();
+        string elsewhere = Path.Combine(tmpDir, "YourOtherServer_favorites.txt");
+        e.Saved.Load(elsewhere);
+        e.RegroupSaved();
+        Check("a character on another server: that server's places, here none; what the line said last is not carried over", e.FavRows.Count == 0 && e.FavLine == Engine.FavNone, e.FavLine);
+
+        // ---- the file can't be written
+        File.WriteAllText(Path.Combine(tmpDir, "in-the-way"), "a file where a folder should be");
+        e.Saved.Load(Path.Combine(Path.Combine(tmpDir, "in-the-way"), "YourServer_places.txt"));
+        e.RegroupSaved();
+        Check("the file can't be written: Save here says so, and the box keeps the name (false)", !e.FavSave("Lost", true) && e.FavLine.StartsWith("Couldn't write the saved places file: ", StringComparison.Ordinal)
+            && TextFit.Width(e.FavLine) <= room, e.FavLine);
+        e.FavClick(0, Engine.FavGoColumn);
+        e.FavClick(0, Engine.FavGoColumn);
+        Check("...and Forget says the same", e.FavLine.StartsWith("Couldn't write the saved places file: ", StringComparison.Ordinal), e.FavLine);
+        Check("none of it sent anything to the server", g.Typed.Count == 0);
     }
 }

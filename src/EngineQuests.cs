@@ -8,6 +8,10 @@
 // What tells that a step is done is only ever something the game shows you anyway: a line in chat ("You give
 // Ivory Crafter Ursuin Fang.", "You have killed 25 Polar Ursuins! Your task is complete!", the NPC's answer),
 // what is in your pack, or a trip through a portal. Nothing is asked of the server.
+//
+// 1.14: the same lines say when an NPC around you hands you a quest (one with a ! over it). Its ! goes.
+// 1.15: the quest is then shown in chat with what it pays, its name a link that starts it at the step after
+// the talk (/wp autostart on: it starts by itself, as it did in 1.14).
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -353,6 +357,48 @@ namespace WaypointMarker
             return "";
         }
 
+        /// <summary>
+        /// " Level 80+." and, where your level is outside what the quest asks for, " Level 80+ (you're 60).". ""
+        /// for a quest that asks for none. mine: your level, 0 = not known.
+        /// </summary>
+        static string LevelWords(Quest q, int mine)
+        {
+            string lv = LevelText(q);
+            if (lv.Length == 0) return "";
+            bool outside = mine > 0 && ((q.MinLevel > 0 && mine < q.MinLevel) || (q.MaxLevel > 0 && mine > q.MaxLevel));
+            return " Level " + lv + (outside ? " (you're " + mine.ToString(CultureInfo.InvariantCulture) + ")" : "") + ".";
+        }
+
+        /// <summary>
+        /// 1.15: what a quest pays, the experience first and in figures for your level: " XP: 2,000,000. Also:
+        /// a title." With no experience in it: " Reward: Adventurer's Token." With no reward on record: "".
+        /// </summary>
+        string RewardWords(Quest q, int mine)
+        {
+            string rest;
+            string xp = LevelMath.XpWords(q.Reward, mine, Settings.XpBonus, out rest);
+            if (xp.Length == 0) return q.Reward.Length > 0 ? " Reward: " + q.Reward + "." : "";
+            return " XP: " + xp + "." + (rest.Length > 0 ? " Also: " + rest + "." : "");
+        }
+
+        /// <summary>
+        /// 1.15: a quest an NPC handed you, for the chat: its name as a link that starts it at this step, the
+        /// level it asks for, what it pays, how soon it can be done again, and the step it goes on with.
+        /// </summary>
+        string OfferWords(Quest q, int step)
+        {
+            CultureInfo inv = CultureInfo.InvariantCulture;
+            int mine = XpLevel();
+            StringBuilder b = new StringBuilder(Link("R" + q.Id.ToString(inv) + "." + step.ToString(inv), q.Name)).Append('.');
+            b.Append(LevelWords(q, mine)).Append(RewardWords(q, mine));
+            string rep = RepeatText(q.Repeat);
+            if (rep.Length > 0) b.Append(' ').Append(rep);
+            string text = q.Steps[step].Text;
+            b.Append(" Step ").Append((step + 1).ToString(inv)).Append(" of ").Append(q.Steps.Length.ToString(inv)).Append(": ")
+             .Append(text).Append(text.EndsWith(".", StringComparison.Ordinal) ? "" : ".");
+            return b.Append(" Click the name to start it.").ToString();
+        }
+
         /// <summary>" (level 50+, 3 steps: 22,500,000 xp; a title)"</summary>
         string QuestBrief(Quest q)
         {
@@ -401,16 +447,8 @@ namespace WaypointMarker
             questOn = true;
             questSpotPick = -1;
             StringBuilder head = new StringBuilder("Quest: " + q.Name + ".");
-            string lv = LevelText(q);
-            if (lv.Length > 0)
-            {
-                head.Append(" Level ").Append(lv);
-                int mine = 0;
-                try { mine = game.Level; } catch (Exception ex) { lastError = ex.Message; }
-                if (mine > 0 && ((q.MinLevel > 0 && mine < q.MinLevel) || (q.MaxLevel > 0 && mine > q.MaxLevel)))
-                    head.Append(" (you're ").Append(mine.ToString(CultureInfo.InvariantCulture)).Append(')');
-                head.Append('.');
-            }
+            // (your level is asked for only where the quest has one to hold it against)
+            head.Append(LevelWords(q, LevelText(q).Length > 0 ? XpLevel() : 0));
             if (q.Reward.Length > 0) head.Append(" Reward: ").Append(q.Reward).Append('.');
             string rep = RepeatText(q.Repeat);
             if (rep.Length > 0) head.Append(' ').Append(rep);
@@ -485,6 +523,9 @@ namespace WaypointMarker
             if (questStep >= quest.Steps.Length - 1)
             {
                 string name = quest.Name;
+                // 1.14: done, and it can be had again any time: nothing holds its NPC's ! back any more. (Not so
+                // when the talk that hands it out was all there is to it: that talk has just happened.)
+                if (quest.Repeat == 0 && questStep != TalkOf(quest)) npcTaken.Remove(quest);
                 quest = null;
                 questOn = false;
                 questSpot = null;
@@ -922,12 +963,29 @@ namespace WaypointMarker
         /// </summary>
         internal const double LevelNear = 0.90, LevelFar = 0.70;
 
+        /// <summary>A quest that can be had from an NPC in sight just now (1.14): the talk it begins with.</summary>
+        internal struct NpcOpen
+        {
+            public int Id;                  // the game's id for the NPC
+            public string Name;             // as the game shows it
+            public double Away;             // how far it stood from you at the last look
+            public Quest Quest;
+            public int Step;                // the talk, counted from 0
+        }
+
         Dictionary<string, List<NpcStep>> npcIndex;     // by name, lower case; made the first time it is needed
         QuestTable npcIndexOf;
         readonly NpcMark[] npcMarks = new NpcMark[MarkerFrame.MaxNpcs];
         readonly List<Creature> npcSeen = new List<Creature>();
         readonly List<PackItem> npcPack = new List<PackItem>();
         readonly List<NpcMark> npcFound = new List<NpcMark>();
+        // 1.14: the quests that can be had from the NPCs in sight (the ones a ! stands for), as of the last look;
+        // and the quests an NPC has handed you since your quest list was last read: the list can't know of
+        // those yet, so they are kept here until it does (TakenSettle), or until you log off.
+        readonly List<NpcOpen> npcOpen = new List<NpcOpen>();
+        readonly List<Quest> npcTaken = new List<Quest>();
+        readonly List<NpcOpen> takeGot = new List<NpcOpen>();
+        bool takeSaid;
         int nextNpcLook, npcFails, npcSeenCount;
         bool npcLookPrimed, npcPackRead, npcPackKnown, npcSaid;
         string npcError = "";               // the game can't be asked which NPCs it shows: no icons over them
@@ -935,6 +993,10 @@ namespace WaypointMarker
         /// <summary>The NPCs that have an icon just now, by their place in the frame (the game's id and the icon; 0 and "" = empty).</summary>
         internal NpcMark[] NpcMarks { get { return npcMarks; } }
         internal string NpcError { get { return npcError; } }
+        /// <summary>The quests that can be had from the NPCs in sight just now (1.14).</summary>
+        internal List<NpcOpen> NpcOpens { get { return npcOpen; } }
+        /// <summary>Has an NPC handed you this quest since your quest list was last read (1.14)?</summary>
+        internal bool NpcTook(Quest q) { return npcTaken.Contains(q); }
 
         /// <summary>
         /// The color of a quest's icon for a character of this level, as what comes after the icon's name: ""
@@ -973,6 +1035,16 @@ namespace WaypointMarker
         }
 
         /// <summary>
+        /// The talk a quest begins with, counted from 0: the first thing it asks of you, when that is a talk and
+        /// the talk that hands it out (the one a ! stands for). -1 = it begins some other way.
+        /// </summary>
+        internal static int TalkOf(Quest q)
+        {
+            int first = FirstAsked(q);
+            return first >= 0 && LookOf(q, first) == StepLook.Bang ? first : -1;
+        }
+
+        /// <summary>
         /// The NPCs of the quest table by name: where a quest begins (its first talk, when that is the talk that
         /// hands it out), where an item is handed in, and where a kill task has you come back to.
         /// </summary>
@@ -991,12 +1063,12 @@ namespace WaypointMarker
             Dictionary<string, List<NpcStep>> index = new Dictionary<string, List<NpcStep>>(StringComparer.Ordinal);
             foreach (Quest q in t.All)
             {
-                int first = FirstAsked(q);
+                int talk = TalkOf(q);
                 for (int i = 0; i < q.Steps.Length; i++)
                 {
                     QuestStep s = q.Steps[i];
                     NpcStep n = new NpcStep();
-                    if (s.Kind == 'T' && i == first && LookOf(q, i) == StepLook.Bang) n.Begins = true;
+                    if (i == talk) n.Begins = true;
                     else if (s.Kind == 'G' && s.Item != 0 && !Money(s.ItemName)) n.Begins = false;
                     else if (s.Kind == 'T' && i > 0 && q.Steps[i - 1].Kind == 'K') n.Begins = false;
                     else continue;
@@ -1110,6 +1182,7 @@ namespace WaypointMarker
         void ClearNpcs()
         {
             for (int i = 0; i < npcMarks.Length; i++) npcMarks[i] = new NpcMark();
+            npcOpen.Clear();                // no icons: nothing an NPC says is taken for a quest handed out
         }
 
         /// <summary>Logged off: the next character is told once what the icons are, like this one was.</summary>
@@ -1118,6 +1191,8 @@ namespace WaypointMarker
             ClearNpcs();
             RetryNpcs();
             npcSaid = false;
+            npcTaken.Clear();               // the next character has its own quests
+            takeSaid = false;
         }
 
         /// <summary>A setting changed, or the world did: ask the game again, right away.</summary>
@@ -1175,12 +1250,14 @@ namespace WaypointMarker
             int level = game.Level;
 
             npcFound.Clear();
+            npcOpen.Clear();
             foreach (Creature c in npcSeen)
             {
                 List<NpcStep> steps;
                 if (c.Id == 0 || string.IsNullOrEmpty(c.Name) || !InReach(me, c.Pos, NpcRange)) continue;
                 if (!index.TryGetValue(c.Name.ToLowerInvariant(), out steps)) continue;
                 string key = "";
+                double away = Geo.Distance(me, c.Pos);
                 foreach (NpcStep s in steps)
                 {
                     // another NPC of that name stands somewhere else: this one is the table's when it stands where the table has it
@@ -1190,9 +1267,13 @@ namespace WaypointMarker
                     string k;
                     if (s.Begins)
                     {
-                        if (NpcRank(key) >= NpcRank("bang") || NpcWaits(s.Quest, utc, ties) || NpcBegun(s.Quest, ties)) continue;
+                        if (NpcWaits(s.Quest, utc, ties) || NpcBegun(s.Quest, ties)) continue;
                         // the quest you follow, past this talk already: it has been handed out, whatever the list says
                         if (ReferenceEquals(quest, s.Quest) && questStep > s.Step) continue;
+                        // 1.14: so has one that an NPC handed you since the list was read
+                        if (npcTaken.Contains(s.Quest)) continue;
+                        // it can be had here and now: what this NPC says may hand it over (QuestTaken)
+                        NoteOpen(c, away, s);
                         k = BangFor(s.Quest, level);
                     }
                     else if (key == "question") continue;
@@ -1214,7 +1295,7 @@ namespace WaypointMarker
                 m.Pos = c.Pos;
                 m.Key = key;
                 m.Name = c.Name;
-                m.Away = Geo.Distance(me, c.Pos);
+                m.Away = away;
                 npcFound.Add(m);
             }
             // more of them than there are places: the nearest
@@ -1257,7 +1338,7 @@ namespace WaypointMarker
         /// <summary>For /wp status: the NPCs around you that have an icon, and why there may be none.</summary>
         string NpcStatus()
         {
-            if (!Settings.Npcs) return "NPCs around you: no icons (/wp npcs on).";
+            if (!Settings.Npcs) return "NPCs around you: no icons, and a quest one of them hands you is neither shown nor started (/wp npcs on).";
             if (npcError.Length > 0) return "NPCs around you: not looked for after an error (" + npcError + "); /wp npcs on tries again.";
             int bangs = 0, questions = 0;
             foreach (NpcMark m in npcMarks)
@@ -1267,7 +1348,175 @@ namespace WaypointMarker
             }
             string list = Tracker.Flags.Count > 0 ? "" : " Your quest list hasn't been read yet (the Tracker tab's Refresh), so quests you have done or are waiting on can't be told apart from new ones.";
             return "NPCs around you: " + npcSeenCount.ToString(CultureInfo.InvariantCulture) + ", " + bangs.ToString(CultureInfo.InvariantCulture)
-                + " with a quest for you (!), " + questions.ToString(CultureInfo.InvariantCulture) + " waiting for you (?)." + list;
+                + " with a quest for you (!), " + questions.ToString(CultureInfo.InvariantCulture) + " waiting for you (?)."
+                + (Settings.AutoStart ? " A quest one of them hands you starts by itself (/wp autostart off)."
+                                      : " A quest one of them hands you is shown in chat with a link that starts it (/wp autostart on starts it for you).") + list;
+        }
+
+        // ------------------------------------------------------------------ a quest an NPC hands you (1.14)
+
+        /// <summary>Notes a quest that can be had from an NPC in sight: once, however many of the table's places for it the NPC stands at.</summary>
+        void NoteOpen(Creature c, double away, NpcStep s)
+        {
+            foreach (NpcOpen old in npcOpen)
+                if (old.Id == c.Id && ReferenceEquals(old.Quest, s.Quest)) return;
+            NpcOpen o = new NpcOpen();
+            o.Id = c.Id;
+            o.Name = c.Name;
+            o.Away = away;
+            o.Quest = s.Quest;
+            o.Step = s.Step;
+            npcOpen.Add(o);
+        }
+
+        /// <summary>
+        /// Is this line what the game says as the NPC of this talk hands the quest out? What a followed quest's
+        /// step goes by (Answers), and one thing more, because here nobody asked for anything to start: the
+        /// line begins with the words on record or with the NPC's name. What the NPC tells you alone does
+        /// anyway. The other words are the game's own line about what the NPC does ("... smiles at you
+        /// gently."), and what a player says or acts out comes with that player's name in front: so nobody
+        /// can type one of these at you.
+        /// </summary>
+        static bool HandsOut(QuestStep s, string text)
+        {
+            if (!Answers(s, text)) return false;
+            if (text.StartsWith(s.Say, StringComparison.OrdinalIgnoreCase)) return true;
+            foreach (string name in s.Names)
+                if (name.Length > 0 && text.StartsWith(name + " ", StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        /// <summary>Of two quests that go on the same way after a talk, is the first the plainer one? Fewer steps; of two with as many, the lower number (the one the table has first).</summary>
+        static bool Plainer(NpcOpen a, NpcOpen b)
+        {
+            int la = a.Quest.Steps.Length, lb = b.Quest.Steps.Length;
+            return la != lb ? la < lb : a.Quest.Id < b.Quest.Id;
+        }
+
+        /// <summary>
+        /// 1.14: a line of chat that is what an NPC around you says as it hands out a quest you could take (the
+        /// ones a ! stands for). Whatever that talk hands out is yours from here: the ! for it goes, and stays
+        /// away until your quest list knows of it or you log off. 1.15: the quest is then shown in chat, with
+        /// what it pays and its name as a link that starts it at the step after the talk; with /wp autostart on
+        /// it starts by itself instead, as in 1.14. A talk that leads to several quests on record (an NPC with
+        /// five kill tasks) has them listed to pick from either way. ticked: the quest you follow took this
+        /// line as the sign that its step is done, and goes on; then that is all the line was. (When the line
+        /// ended the quest you followed, it may well begin the next one.)
+        /// </summary>
+        void QuestTaken(string text, bool ticked)
+        {
+            if (npcOpen.Count == 0 || Idle(text)) return;
+            takeGot.Clear();
+            foreach (NpcOpen o in npcOpen)
+                if (HandsOut(o.Quest.Steps[o.Step], text)) takeGot.Add(o);
+            if (takeGot.Count == 0) return;
+            // two NPCs of one name in sight: the one you stand nearest to is the one you talked to
+            NpcOpen near = takeGot[0];
+            foreach (NpcOpen o in takeGot)
+                if (o.Away < near.Away || (o.Away == near.Away && o.Id < near.Id)) near = o;
+            for (int i = takeGot.Count - 1; i >= 0; i--)
+                if (takeGot[i].Id != near.Id) takeGot.RemoveAt(i);
+            foreach (NpcOpen o in takeGot) npcTaken.Add(o.Quest);
+            for (int i = npcOpen.Count - 1; i >= 0; i--)
+                if (npcTaken.Contains(npcOpen[i].Quest)) npcOpen.RemoveAt(i);
+            npcLookPrimed = false;          // the ! goes at the next pass, not up to a second from now
+            if (ticked) return;
+
+            CultureInfo inv = CultureInfo.InvariantCulture;
+            bool start = Settings.AutoStart;
+            if (quest != null)
+            {
+                // the quest you picked is one of them: you were on your way to this talk, and it goes on from there
+                foreach (NpcOpen o in takeGot)
+                    if (ReferenceEquals(quest, o.Quest))
+                    {
+                        if (questStep > o.Step) return;         // (you stepped past the talk by hand since the last look)
+                        if (questOn || start)
+                        {
+                            questOn = true;
+                            questStep = o.Step;
+                            Advance("");
+                        }
+                        // on hold, and nothing starts by itself: it is shown like any other, to go on with at a click
+                        // (unless the talk was all that was left of it: then there is nothing to go on with)
+                        else if (o.Step < quest.Steps.Length - 1) Handed(near.Name, o, 1);
+                        return;
+                    }
+                // the quest you follow begins with these very words: its NPC is saying them again (many open with
+                // the same words whatever you come for). Nothing new starts over it.
+                int talk = TalkOf(quest);
+                if (questOn && talk >= 0 && Answers(quest.Steps[talk], text)) return;
+            }
+
+            // What the talk leads to: the quests on record that go on after it. Where several go on with the same
+            // step, the plainest of them stands for all.
+            List<NpcOpen> ways = new List<NpcOpen>();
+            int goOn = 0;
+            foreach (NpcOpen o in takeGot)
+            {
+                if (o.Step >= o.Quest.Steps.Length - 1) continue;      // the talk was all there is to that one
+                goOn++;
+                QuestStep next = o.Quest.Steps[o.Step + 1];
+                int at = -1;
+                for (int i = 0; i < ways.Count; i++)
+                    if (ways[i].Quest.Steps[ways[i].Step + 1].Text == next.Text) at = i;
+                if (at < 0) ways.Add(o);
+                else if (Plainer(o, ways[at])) ways[at] = o;
+            }
+            if (ways.Count == 0) return;
+            if (ways.Count > 1)
+            {
+                ways.Sort(delegate(NpcOpen a, NpcOpen b) { return Plainer(a, b) ? -1 : Plainer(b, a) ? 1 : 0; });
+                List<QuestHit> hits = new List<QuestHit>();
+                foreach (NpcOpen o in ways)
+                {
+                    QuestHit h = new QuestHit();
+                    h.Quest = o.Quest;
+                    h.Step = o.Step + 1;
+                    hits.Add(h);
+                }
+                OfferQuests(hits, "That talk with " + near.Name + " begins " + ways.Count.ToString(inv) + " quests on record.");
+                return;
+            }
+            Handed(near.Name, ways[0], goOn);
+        }
+
+        /// <summary>
+        /// One quest that an NPC handed you. As it comes (1.15): a line in chat that says what it is and what it
+        /// pays, its name a link that starts it at the step after the talk. With /wp autostart on: a line that
+        /// says who gave it, and it starts; the quest you were on is a click away. goOn: how many quests on
+        /// record go on from this talk the way this one does (it is the plainest of them).
+        /// </summary>
+        void Handed(string npc, NpcOpen way, int goOn)
+        {
+            CultureInfo inv = CultureInfo.InvariantCulture;
+            bool start = Settings.AutoStart;
+            StringBuilder line = new StringBuilder(npc + " gave you a quest");
+            line.Append(start ? "." : ": " + OfferWords(way.Quest, way.Step + 1));
+            if (goOn > 1)
+                line.Append(" It is the plainest of ").Append(goOn.ToString(inv)).Append(" on record that begin with this talk (/wp quest ")
+                    .Append(npc.ToLowerInvariant()).Append(" finds the others).");
+            if (start && quest != null)
+                line.Append(" You were on ").Append(Link("R" + quest.Id.ToString(inv) + "." + questStep.ToString(inv), quest.Name))
+                    .Append(", step ").Append(StepOf()).Append(": click it to go back.");
+            if (!takeSaid)
+            {
+                takeSaid = true;
+                line.Append(start ? " /wp autostart off: quests wait until you start them." : " /wp autostart on: quests start by themselves.");
+            }
+            Out(line.ToString());
+            if (start) StartQuest(way.Quest, way.Step + 1);
+        }
+
+        /// <summary>
+        /// Your quest list has been read, or has changed. A quest an NPC handed you that the list itself holds
+        /// back now (its kill count is on it, or its timer runs) is the list's to tell from here on: it says
+        /// when the quest can be had again, and the ! shows again then.
+        /// </summary>
+        void TakenSettle()
+        {
+            for (int i = npcTaken.Count - 1; i >= 0; i--)
+                if (NpcWaits(npcTaken[i], UtcClock(), Ties()) || NpcBegun(npcTaken[i], Ties())) npcTaken.RemoveAt(i);
         }
 
         // ------------------------------------------------------------------ what a step's marker looks like
@@ -1339,14 +1588,31 @@ namespace WaypointMarker
             return true;
         }
 
-        /// <summary>A line of chat, as the game shows it.</summary>
+        /// <summary>A line that says nothing about the game: none at all, one too long to be one, this plugin's own, or something you said yourself.</summary>
+        static bool Idle(string text)
+        {
+            if (text == null || text.Length > 4000) return true;
+            if (text.StartsWith("[WP]", StringComparison.Ordinal)) return true;
+            // what you said yourself proves nothing
+            return text.StartsWith("You say,", StringComparison.Ordinal) || text.StartsWith("You tell ", StringComparison.Ordinal)
+                || text.StartsWith("You shout,", StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// A line of chat, as the game shows it, for the quests: for the one you follow, and (1.14) for one that
+        /// an NPC around you may be handing out with it.
+        /// </summary>
+        void QuestHears(string text)
+        {
+            int step = questStep;
+            QuestChat(text);
+            QuestTaken(text, questStep != step);
+        }
+
+        /// <summary>A line of chat for the quest you follow: is it the sign that the step you're at is done?</summary>
         void QuestChat(string text)
         {
-            if (quest == null || !questOn || string.IsNullOrEmpty(text) || text.Length > 4000) return;
-            if (text.StartsWith("[WP]", StringComparison.Ordinal)) return;
-            // what you said yourself proves nothing
-            if (text.StartsWith("You say,", StringComparison.Ordinal) || text.StartsWith("You tell ", StringComparison.Ordinal)
-                || text.StartsWith("You shout,", StringComparison.Ordinal)) return;
+            if (quest == null || !questOn || Idle(text)) return;
             QuestStep s = quest.Steps[questStep];
 
             if (s.Kind == 'K')
@@ -1379,17 +1645,20 @@ namespace WaypointMarker
                     return;
                 }
             }
+            if (Answers(s, text)) Advance("");
+        }
+
+        /// <summary>
+        /// Is this line what the game says when the step goes through? The table knows a piece of that. With @
+        /// in front it is something the step's NPC tells you alone: then that is how the line has to begin, so
+        /// the same words from anyone else ("Here you go!") don't count.
+        /// </summary>
+        static bool Answers(QuestStep s, string text)
+        {
             if (s.Say.Length >= 8)
-            {
-                // The table knows a piece of what the game says when this step goes through. With @ in front it is
-                // something the step's NPC tells you alone: then that is how the line has to begin, so the same
-                // words from anyone else ("Here you go!") don't count.
-                if (s.Say[0] != '@') { if (Has(text, s.Say)) Advance(""); }
-                else if (Has(text, s.Say.Substring(1)) && Tells(s, text)) Advance("");
-                return;
-            }
+                return s.Say[0] != '@' ? Has(text, s.Say) : Has(text, s.Say.Substring(1)) && Tells(s, text);
             // no piece on record: the NPC talking to you is as much as there is to go by
-            if (s.Kind == 'T' && Tells(s, text)) Advance("");
+            return s.Kind == 'T' && Tells(s, text);
         }
 
         /// <summary>Is this line one of the step's NPCs telling you something? A step with no names takes anyone's.</summary>

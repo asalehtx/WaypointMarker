@@ -2,7 +2,7 @@
 
 A Decal plugin for Asheron's Call that floats a 3D marker over where you need to go: a quest icon over the target, its name and the distance, and an arrow over your own head that points the way.
 
-Type a name and it knows the place. When the place is far away, it shows the fast way there by portal and recall. Pick a quest and it walks you through it, step by step. Its window lists your own quest timers and kill tasks, and the rewards that pay the most experience at your level.
+Type a name and it knows the place. When the place is far away, it shows the fast way there by portal and recall. Pick a quest and it walks you through it, step by step. Take a quest from an NPC with a "!" over its head and chat shows what it pays, with a link that starts it. Its window lists your own quest timers and kill tasks and the rewards that pay the most experience at your level, and keeps your favorite spots.
 
 It shows you things, and that is all it does. It never moves your character, never presses a key and never casts a spell.
 
@@ -23,6 +23,8 @@ WaypointMarker is its own project. It is not part of ACE, and the ACE team has n
 - **Shows the fast way.** When the target is far, it plans the trip over portals, recalls and lifestones, says it once in chat, and puts the marker on the next step.
 - **Walks you through quests.** `/wp quest polar ursuin` finds the quest, lists its steps, and moves the marker from step to step as you do them. The marker says what stands under it: "!" over the NPC who has the quest for you, "?" over the NPC who waits for you to come back, and a diamond with no icon over monsters and things. On a step that has you kill something, the marker goes on the nearest one in sight, and every other one within reach gets a diamond of its own.
 - **Shows who has a quest for you.** Every NPC around you with a quest you can take right now gets a "!" over its head. An NPC who waits for something you have (an item in your pack, a finished kill task) gets a "?". Both are yellow when the quest is about your level, green when it is somewhat below you, gray when it is far below you. The diamonds of the quest you follow have the same three colors.
+- **Shows the quest you take.** When an NPC with a "!" hands you its quest, the "!" goes and chat shows the quest: the level it asks for, the experience it pays (worked out for your level where it is a share of one), the rest of the reward, and the step it goes on with. Its name is a link: click it and the quest starts there. Where one talk leads to several quests (an NPC with five kill tasks), they are listed for you to click. `/wp autostart on` starts such quests for you instead.
+- **Keeps your favorite spots.** The Favorites tab keeps the marked spot, or the spot you stand on, under a name you type. A click on a favorite marks it again. They are shared by your characters on a server.
 - **Tracks your quests.** The Tracker tab lists your own quest flags the way the server reports them: timers that are still running and for how long, kill tasks and their counts, and what you have done for good. A quest that is ready again has a **Restart** button, a finished kill task has **Hand in**, and a kill task you are on has **Waypoint**, which marks where its monsters are.
 - **Lists the best experience for your level.** Some rewards are a share of the level you are on, so they grow with you. `/wp xp` and the XP tab list the best of them with what each pays at your level: the ones open to you first, the best first. **Go** starts the quest. On the Tracker tab, a timer that belongs to one of them has a star and the figure.
 
@@ -135,7 +137,8 @@ The window (a "Waypoint" entry in Decal's bar, or in Virindi's) has the same thi
 
 /wp save [name]            keep the marked spot under a name
 /wp forget <name>          drop a saved place
-/wp places                 list saved places (click one)
+/wp places                 list saved places (click one); /wp favorites does
+                           the same. The window's Favorites tab has them too
 
 /wp route                  say the fast way again, from the step you're on
 /wp route on | off         fast routes for far targets (on), or always straight
@@ -177,6 +180,9 @@ The window (a "Waypoint" entry in Decal's bar, or in Virindi's) has the same thi
                            can take, a ? over each one that waits for something
                            you have; yellow, green or gray by the quest's level
                            against yours
+/wp autostart on | off     a quest that an NPC with a ! hands you is shown in
+                           chat with a link that starts it (off, as it comes),
+                           or starts by itself (on)
 /wp test | test off        a row of samples of every part, 12 m ahead
 /wp status                 what's marked, what's drawn, the quest, any errors
 /wp about                  who made this, the license, where the source is
@@ -185,7 +191,7 @@ The window (a "Waypoint" entry in Decal's bar, or in Virindi's) has the same thi
 
 ## The window
 
-- **Main:** what's marked and how far, Mark selected / Mark here / Clear, a search box and a list. Click a row to mark it. On a route, the second line names the step: "1 of 3: Portal to Town Network, 86 m north".
+- **Main:** what's marked and how far, Mark selected / Mark here / Clear, and under them two tabs of its own. **Find** has a search box and a list: click a row to mark it. **Favorites** has your saved places: type a name, then Save mark keeps the marked spot under it and Save here keeps the spot you stand on. Click a row to mark it. Forget, at the end of a row, asks before it forgets. On a route, the second line names the step: "1 of 3: Portal to Town Network, 86 m north".
 - **Quests:** the quest and the step you're on, Back / Next / Steps / Resume / Clear, a search box, and a list of quests with their level and number of steps. Click a row to start it.
 - **Tracker:** a search box and Refresh, then three tabs (Timed, KillTask, Once) with a list each: name, status, and time left or count. Green rows are the ones with something to do. Where the plugin knows the quest, such a row ends in a gold word: Restart, Hand in or Waypoint. Click that to start the quest. Click anywhere else on a row for its details in chat. A timer with "*" in front belongs to one of the XP tab's picks, and the figure after its name is what that pays at your level.
 - **XP:** the best experience for your level: the pick, what it pays at your level, where it stands (Ready, In pack, "in 19h 0m", Once, No timer, Save for 274) and Go. Green rows are a timer that is off, or a hand-in you carry. Go starts the quest. A click on the name says in chat what the pick is. Refresh is the tracker's: the list goes by your quest list.
@@ -243,7 +249,7 @@ tests/run_all.sh 10    builds it and runs every offline check, ten runs in a row
 
 The DLL targets the .NET 2.0 runtime (AnyCPU) and is built against Decal.Adapter 2.9.7.5 and VirindiViewService 1.0.0.47, so it loads on Decal 2.9.7.x and 2.9.8.x. The build is deterministic: the same source gives the same DLL, byte for byte. [deps/README.md](deps/README.md) says what the scripts need and where they look for it.
 
-The tests run without the game: about 2,750 checks of the logic against a fake game, about 640 of the plugin's own code against a stand-in Decal, a check of the built DLL (every Decal and Virindi call it makes exists in the real DLLs, and the only thing it can make the game send is `/myquests`), and a rebuild of both tables from the ACE database that must match the shipped ones byte for byte.
+The tests run without the game: about 3,060 checks of the logic against a fake game, about 710 of the plugin's own code against a stand-in Decal, a check of the built DLL (every Decal and Virindi call it makes exists in the real DLLs, and the only thing it can make the game send is `/myquests`), and a rebuild of both tables from the ACE database that must match the shipped ones byte for byte.
 
 ```
 src/      the plugin (Engine.cs is the logic, EngineQuests.cs the quests,

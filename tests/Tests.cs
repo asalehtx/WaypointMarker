@@ -315,14 +315,38 @@ public static partial class Tests
         }
         // "--tracker" in front: only the quest tracker's tests and the window's layout (quick: for the mutation check)
         // "--xp" in front: the same for the picks of experience
-        bool trackerOnly = args.Length > 0 && args[0] == "--tracker", xpOnly = args.Length > 0 && args[0] == "--xp";
-        if (trackerOnly || xpOnly) args = new List<string>(args).GetRange(1, args.Length - 1).ToArray();
+        // "--take" in front: the quests' own tests on the small made-up worlds, with what an NPC hands out (1.14, 1.15)
+        // "--fav" in front: the saved places, the window's layout and the Favorites list (1.15)
+        bool trackerOnly = args.Length > 0 && args[0] == "--tracker", xpOnly = args.Length > 0 && args[0] == "--xp", takeOnly = args.Length > 0 && args[0] == "--take";
+        bool favOnly = args.Length > 0 && args[0] == "--fav";
+        if (trackerOnly || xpOnly || takeOnly || favOnly) args = new List<string>(args).GetRange(1, args.Length - 1).ToArray();
         string tablePath = args.Length > 0 ? args[0] : "res/places.tsv.gz";
         using (FileStream fs = File.OpenRead(tablePath)) table = PlaceTable.LoadGzip(fs);
         tmpDir = Path.Combine(Path.GetTempPath(), "wm-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tmpDir);
         try
         {
+            if (takeOnly)
+            {
+                SettingsTests();
+                QuestFollowTests();
+                LevelTests();
+                QuestNpcTests();
+                QuestTakeTests();
+                QuestTakeFollowTests();
+                QuestOfferTests();
+                Console.WriteLine(passed + " passed, " + failed + " failed");
+                return failed == 0 ? 0 : 1;
+            }
+            if (favOnly)
+            {
+                SavedTests();
+                TextFitTests();
+                WindowLayoutTests(args.Length > 2 ? args[2] : "res/mainView.xml");
+                FavoritesTests();
+                Console.WriteLine(passed + " passed, " + failed + " failed");
+                return failed == 0 ? 0 : 1;
+            }
             if (trackerOnly || xpOnly)
             {
                 SettingsTests();
@@ -352,6 +376,7 @@ public static partial class Tests
             WindowTests();
             TextFitTests();
             WindowLayoutTests(args.Length > 2 ? args[2] : "res/mainView.xml");
+            FavoritesTests();
             RouteTableTests();
             PlannerTests();
             PlannerAgainstSlowTests();
@@ -375,6 +400,9 @@ public static partial class Tests
             QuestMarksTests();
             LevelTests();
             QuestNpcTests();
+            QuestTakeTests();
+            QuestTakeFollowTests();
+            QuestOfferTests();
             WindowLongStepTests();
             QuestRouteTests();
             RealQuestTests(args.Length > 1 ? args[1] : "res/quests.tsv.gz");
@@ -2137,18 +2165,18 @@ public static partial class Tests
         g.Me = new AcPos(0xBB9D0019, 100, 100, 60);
 
         e.Command("");
-        Check("help", g.Said("WaypointMarker " + Engine.Version + ", ") && g.Count("/wp") >= 5 && !g.Said("contract16") && !g.Said("2d") && g.Said("label|shadow|camera|pin|snap|npcs on|off"));
+        Check("help", g.Said("WaypointMarker " + Engine.Version + ", ") && g.Count("/wp") >= 5 && !g.Said("contract16") && !g.Said("2d") && g.Said("label|shadow|camera|pin|snap|npcs|autostart on|off"));
 
         // 1.12.1: whose it is. The words are held letter for letter: they are the notices NOTICE.md says have to stay.
         Check("the copyright line, where the source is, and the version", Engine.Copyright == "Copyright (C) 2026 asalehtx"
-            && Engine.Home == "https://github.com/asalehtx/WaypointMarker" && Engine.Version == "1.13");
-        Check("help starts with whose it is", g.Chat.Count == 11 && g.Chat[0] == "[WP] WaypointMarker 1.13, Copyright (C) 2026 asalehtx. Type a name and it finds it:", g.Chat[0]);
+            && Engine.Home == "https://github.com/asalehtx/WaypointMarker" && Engine.Version == "1.15");
+        Check("help starts with whose it is", g.Chat.Count == 11 && g.Chat[0] == "[WP] WaypointMarker 1.15, Copyright (C) 2026 asalehtx. Type a name and it finds it:", g.Chat[0]);
         Check("...and ends with the command that has the rest", g.Last == "[WP] /wp about: who made this, the license (GNU AGPL v3, no warranty) and where the source is.", g.Last);
         g.Chat.Clear();
         int clearsBefore = d.Clears, framesBefore = d.Frames.Count;
         e.Command("about");
         Check("/wp about: three lines, and nothing else happens", g.Chat.Count == 3 && e.Target == null && d.Clears == clearsBefore && d.Frames.Count == framesBefore, g.Chat.Count.ToString());
-        Check("...the plugin, its version and the copyright line", g.Chat.Count == 3 && g.Chat[0] == "[WP] WaypointMarker 1.13. Copyright (C) 2026 asalehtx.", g.Chat.Count > 0 ? g.Chat[0] : "");
+        Check("...the plugin, its version and the copyright line", g.Chat.Count == 3 && g.Chat[0] == "[WP] WaypointMarker 1.15. Copyright (C) 2026 asalehtx.", g.Chat.Count > 0 ? g.Chat[0] : "");
         Check("...the license by its name, that you may pass it on under it, and that there is no warranty", g.Chat.Count == 3 && g.Chat[1]
             == "[WP] Free software under the GNU Affero General Public License, version 3: you may use it, change it and share it under that license. There is no warranty.",
             g.Chat.Count > 1 ? g.Chat[1] : "");
@@ -2164,7 +2192,7 @@ public static partial class Tests
         g.Chat.Clear();
         e.Command("status");
         Check("status: the copyright line comes second, with the license and the command that has the rest", g.Chat.Count > 3
-            && g.Chat[0].StartsWith("[WP] WaypointMarker 1.13. ") && g.Chat[1] == "[WP] Copyright (C) 2026 asalehtx. GNU AGPL v3, no warranty: /wp about."
+            && g.Chat[0].StartsWith("[WP] WaypointMarker 1.15. ") && g.Chat[1] == "[WP] Copyright (C) 2026 asalehtx. GNU AGPL v3, no warranty: /wp about."
             && g.Count("Copyright") == 1, g.Chat.Count > 1 ? g.Chat[1] : "");
         g.Chat.Clear();
 

@@ -1,6 +1,30 @@
 # Changelog
 
-Version 1.8 is the first public release (December 1, 2026). 1.12, 1.12.1 and 1.13 are the second, the third and the fourth (all three December 2, 2026). The versions between 1.8 and 1.12 (1.9 to 1.11) and the ones before 1.8 were private test builds. They are listed so the history of the code makes sense.
+Version 1.8 is the first public release (December 1, 2026). 1.12, 1.12.1 and 1.13 are the second, the third and the fourth (all three December 2, 2026), and 1.15 is the fifth (December 5, 2026). The versions between 1.8 and 1.12 (1.9 to 1.11), the one before 1.15 (1.14) and the ones before 1.8 were private test builds. They are listed so the history of the code makes sense.
+
+## 1.15
+
+Fifth public release. It has 1.14 in it. A quest you take from an NPC is shown in chat with what it pays and a link that starts it, and the window keeps your favorite spots.
+
+- **A quest you take from an NPC is shown, not started.** When an NPC with a "!" hands you its quest, chat says who gave it and what it is: its name, the level it asks for, the experience it pays, the rest of the reward, how soon it can be done again, and the step it goes on with. The name is a link: click it, and the quest starts at the step after the talk. Until you do, the marker stays where it was. The "!" goes either way.
+- **The experience is a figure for your level.** A reward that is a share of a level is worked out for the level you are on, the way the XP list does it: "XP: 49,838,426 at level 126 (30% of a level, at most 60,000,000)". `/wp xp bonus` counts here too.
+- **`/wp autostart on`** brings back what 1.14 did: the quest starts by itself. It is off as it comes now. 1.14 wrote "on" into every settings file without being asked. That line is no longer read, so the "on" nobody chose doesn't stick.
+- The quest you follow still goes on from its own talk, whichever way the switch stands: that is following, not starting. A quest you put on hold stays on hold and is shown like any other. A talk that leads to several quests lists them, as before.
+- **Favorites.** The window's Main tab has two tabs of its own now, under the marked spot's lines and the mark buttons. **Find** is the search box and its list. **Favorites** is new: type a name, then **Save mark** keeps the marked spot under it, and **Save here** keeps the spot you stand on and leaves the marker alone. Each favorite is a row with its name, where it is and how far. A click on a row marks it. **Forget** asks first: the button turns into "Sure?", and a second click forgets the place.
+- Favorites are the saved places that `/wp save`, `/wp forget` and `/wp places` have always kept: the same file, shared by your characters on a server. `/wp favorites` lists them in chat as well.
+- Nothing more is read for any of this, and nothing is sent. The only thing the plugin sends is still `/myquests`, on a click on a Refresh button.
+
+Release file `WaypointMarker.dll`: 1,270,784 bytes, SHA-256 `f07604f9c40e15f592ebb9ed9d9c5594e5a081b452836abdec56c1b95577128a`.
+
+## 1.14
+
+- **A quest you take from an NPC starts by itself.** When an NPC with a "!" over its head hands you its quest, the quest starts: chat says who gave it and lists the steps, and the marker goes to the step after the talk. No `/wp quest` needed.
+- It goes by what the NPC says as it hands the quest out: the words that tick off the first step of a quest you follow. The same words from anybody else don't count, and "come back tomorrow" is a different answer.
+- **The "!" goes** once an NPC has handed its quest over. It shows again when your quest list says the quest is open again, when you finish a quest that can be done again any time, or when you log in again.
+- **One talk, several quests.** Where the quests a talk leads to go on with the same step, the plainest one starts, and chat says that there are more. Where they go on in different ways (an NPC with five kill tasks), nothing starts: they are listed, each a link that starts it at the step after the talk.
+- **While you follow another quest,** the new one starts, and its line has a link back to the quest you were on, at the step you were at. A quest you follow that goes on with those words keeps the line to itself. Words that end the quest you follow and begin the next one start the next one.
+- **`/wp autostart off`** makes quests wait until you start them (the "!" still goes). `/wp autostart on` is how it comes. It needs the icons: with `/wp npcs off` nothing starts by itself.
+- Nothing more is read for this, and nothing is sent: it goes by the lines in your chat and by the NPCs the icons look at already. The only thing the plugin sends is still `/myquests`, on a click on a Refresh button.
 
 ## 1.13
 

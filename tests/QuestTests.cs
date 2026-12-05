@@ -10,6 +10,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 using WaypointMarker;
 
 public static partial class Tests
@@ -1412,7 +1413,7 @@ public static partial class Tests
         t = Run(e, t + 16, 1200);
         mark = g.Chat.Count;
         e.Command("status");
-        Check("status counts them, and says the quest list hasn't been read", SaidSince(g, mark, "[WP] NPCs around you: 4, 2 with a quest for you (!), 0 waiting for you (?). Your quest list hasn't been read yet (the Tracker tab's Refresh)"), Since(g, mark));
+        Check("status counts them, and says the quest list hasn't been read", SaidSince(g, mark, "[WP] NPCs around you: 4, 2 with a quest for you (!), 0 waiting for you (?). A quest one of them hands you is shown in chat with a link that starts it (/wp autostart on starts it for you). Your quest list hasn't been read yet (the Tracker tab's Refresh)"), Since(g, mark));
 
         // your level
         g.MyLevel = 45;
@@ -1772,7 +1773,7 @@ public static partial class Tests
         t = Run(e, t + 16, 2500);
         mark = g.Chat.Count;
         e.Command("status");
-        Check("...the game isn't asked any more, and status says so", g.NpcLooks == looks && SaidSince(g, mark, "[WP] NPCs around you: no icons (/wp npcs on)."), Since(g, mark));
+        Check("...the game isn't asked any more, and status says so", g.NpcLooks == looks && SaidSince(g, mark, "[WP] NPCs around you: no icons, and a quest one of them hands you is neither shown nor started (/wp npcs on)."), Since(g, mark));
         mark = g.Chat.Count;
         e.Command("npcs on");
         t = Run(e, t + 16, 300);
@@ -1785,7 +1786,7 @@ public static partial class Tests
         e.Settings.Npcs = true;
         mark = g.Chat.Count;
         e.Command("help");
-        Check("help has it", SaidSince(g, mark, "|pin|snap|npcs on|off"), Since(g, mark));
+        Check("help has it", SaidSince(g, mark, "|pin|snap|npcs|autostart on|off"), Since(g, mark));
 
         // a game that won't say
         g.NpcLookFails = true;
@@ -1879,6 +1880,1186 @@ public static partial class Tests
         Check("the next character is told once as well, without the part about the list when one has been read", NpcKeysOf(d.Last) == "bang_gray,bang_green"
             && Said(g, mark) == "[WP] NPCs around you: a ! over one with a quest you can take, a ? over one that waits for something you have. Green or gray: that quest is below your level. /wp npcs off turns these off.\n",
             Since(g, mark));
+    }
+
+    // ============================================================================================
+    // 1.14: a quest that an NPC around you hands out. The words it says as it does are in the table (the same
+    // ones a followed quest's first step goes by). When they come from an NPC that has a ! for that quest, the !
+    // goes, and the quest starts at the step after the talk; a talk that leads to several quests has them listed.
+
+    static readonly AcPos TakeAnn = Bea.Offset(20, 0, 0), TakeBo = Bea.Offset(40, 0, 0), TakeCy = Bea.Offset(60, 0, 0), TakeDot = Bea.Offset(0, 20, 0),
+        TakeEli = Bea.Offset(0, 40, 0), TakeFay = Bea.Offset(0, 60, 0), TakeGus = Bea.Offset(20, 60, 0), TakeHal = Bea.Offset(-20, 0, 0),
+        TakeIda = Bea.Offset(-40, 0, 0), TakeJo = Bea.Offset(-60, 0, 0), TakeGuardN = Bea.Offset(-20, -30, 0), TakeGuardS = Bea.Offset(20, -30, 0),
+        TakeKit = Bea.Offset(40, 20, 0), TakeLia = Bea.Offset(-40, 20, 0), TakeTwinA = Bea.Offset(40, 40, 0), TakeTwinB = Bea.Offset(46, 40, 0),
+        TakeNed = Bea.Offset(60, 40, 0), TakeCrierA = Bea.Offset(-60, 50, 0), TakeCrierB = Bea.Offset(-30, 50, 0);
+
+    const string AnnSays = "Ann tells you, \"Wolves have been at my sheep again. Kill five of the gray ones for me.\"\n";
+    const string HalSays = "Hal tells you, \"Rats in the cellar again. Get rid of them, will you?\"\n";
+    const string IdaSays = "Ida tells you, \"I need herbs, and I need hides. Bring me either.\"\n";
+    const string TakeHint = " /wp autostart off: quests wait until you start them.";
+    const string OfferHint = " /wp autostart on: quests start by themselves.";
+    /// <summary>Every quest that can be had from the NPCs of the hand-out table, in the order of a look (Opens).</summary>
+    const string AllOpen = "Ann:1 Bo:2 Dot:3 Eli:4 Fay:5 Fay:6 Hal:8 Hal:9 Hal:7 Ida:10 Ida:12 Ida:11 Jo:20 Jo:21 Jo:22 Jo:23 Jo:24 Jo:25 Jo:26 Jo:27 Jo:28 Guard:14 Guard:13 Lia:16 Twin:17"
+        + " Ned:18 Ned:19 Ned:29 Crier:30 Crier:30";
+
+    static string TakeQuestText()
+    {
+        StringBuilder b = new StringBuilder("# quests an NPC hands out | test stamp\n");
+        b.Append("F\twolfkillcount\tk\t1:2\n");
+        b.Append("F\twolfwait\tt\t1\n");
+        b.Append("F\tratkillcount\tk\t7:2\n");
+        b.Append("F\tnotewait\tt\t6\n");
+        b.Append("O\t1\tAnn\n").Append(Spot(TakeAnn, true, 1));
+        b.Append("O\t2\tGray Wolf\n").Append(Spot(Bea.Offset(20, 90, 0), false, 20));
+        b.Append("O\t3\tBo\n").Append(Spot(TakeBo, true, 1));
+        b.Append("O\t4\tCy\n").Append(Spot(TakeCy, true, 1));
+        b.Append("O\t5\tDot\n").Append(Spot(TakeDot, true, 1));
+        b.Append("O\t6\tOld Well\n").Append(Spot(TakeDot.Offset(9, 9, 0), true, 1));
+        b.Append("O\t7\tEli\n").Append(Spot(TakeEli, true, 1));
+        b.Append("O\t8\tFay\n").Append(Spot(TakeFay, true, 1));
+        b.Append("O\t9\tGus\n").Append(Spot(TakeGus, true, 1));
+        b.Append("O\t10\tHal\n").Append(Spot(TakeHal, true, 1));
+        b.Append("O\t11\tCellar Rat\n").Append(Spot(TakeHal.Offset(0, -14, 0), false, 6));
+        b.Append("O\t12\tCellar Spider\n").Append(Spot(TakeHal.Offset(-10, -14, 0), false, 4));
+        b.Append("O\t13\tIda\n").Append(Spot(TakeIda, true, 1));
+        b.Append("O\t14\tHerb\n").Append(Spot(TakeIda.Offset(0, 25, 0), true, 1));
+        b.Append("O\t15\tJo\n").Append(Spot(TakeJo, true, 1));
+        for (int i = 1; i <= 9; i++)
+            b.Append("O\t" + (15 + i) + "\tCrate " + i + "\n").Append(Spot(TakeJo.Offset(-4 * i, 20, 0), true, 1));
+        b.Append("O\t25\tGuard\n").Append(Spot(TakeGuardN, true, 1));
+        b.Append("O\t26\tNorth Gate\n").Append(Spot(TakeGuardN.Offset(0, -10, 0), true, 1));
+        b.Append("O\t27\tSouth Gate\n").Append(Spot(TakeGuardS.Offset(0, -10, 0), true, 1));
+        b.Append("O\t28\tKit\n").Append(Spot(TakeKit, true, 1));
+        b.Append("O\t29\tLia\n").Append(Spot(TakeLia, true, 1));
+        b.Append("O\t30\tTrapdoor\n").Append(Spot(TakeLia.Offset(0, 12, 0), true, 1));
+        b.Append("O\t31\tChest\n").Append(Spot(TakeLia.Offset(6, 6, 0), true, 1));
+        b.Append("O\t32\tTwin\n").Append(Spot(TakeTwinA, true, 1)).Append(Spot(TakeTwinB, true, 1));
+        b.Append("O\t33\tRiddle Stone\n").Append(Spot(TakeTwinA.Offset(0, 12, 0), true, 1));
+        b.Append("O\t34\tGuard\n").Append(Spot(TakeGuardS, true, 1));
+        b.Append("O\t35\tNed\n").Append(Spot(TakeNed, true, 1));
+        b.Append("O\t36\tCrier\n").Append(Spot(TakeCrierA, true, 1)).Append(Spot(TakeCrierB, true, 1));
+        // one NPC, one quest; the words are hers alone
+        b.Append("Q\t1\tWolf task (Ann)\tk\t0\t0\t72000\t5,000 xp\t\n");
+        b.Append("S\tT\t0\t0\t\tTalk to Ann to start\t@Wolves have been at my sheep ag\t1\n");
+        b.Append("S\tK\t5\t0\t\tKill 5 Gray Wolf\t\t2\n");
+        b.Append("S\tT\t0\t0\t\tGo back to Ann\t@You have my thanks, and this.\t1\n");
+        // no words on record: whatever he tells you. It can be done again any time
+        b.Append("Q\t2\tLetter for Cy\tg\t0\t0\t0\ta title\t\n");
+        b.Append("S\tT\t0\t0\t\tTalk to Bo for Letter\t\t3\n");
+        b.Append("S\tG\t1\t701\tLetter\tGive Letter to Cy\t@Ah, word from Bo at last.\t4\n");
+        // words that are not told to you alone: something the game says she does
+        b.Append("Q\t3\tDot: the lost ring\tt\t0\t0\t-1\tDot's Thanks\t\n");
+        b.Append("S\tT\t0\t0\t\tTalk to Dot\tDot points at the old well and s\t5\n");
+        b.Append("S\tU\t0\t0\t\tUse Old Well\t\t6\n");
+        b.Append("S\tT\t0\t0\t\tGo back to Dot\t@My ring! Bless you.\t5\n");
+        // the talk is all there is
+        b.Append("Q\t4\tEli: a blessing\tt\t0\t0\t0\ta title\t\n");
+        b.Append("S\tT\t0\t0\t\tTalk to Eli\tbows low and blesses you.\t7\n");
+        // one talk, two quests on record: one that the talk is all of, one that goes on
+        b.Append("Q\t5\tFay: a note\tt\t0\t0\t0\tNote\t\n");
+        b.Append("S\tT\t0\t0\t\tTalk to Fay\t@Take this note to Gus for me.\t8\n");
+        b.Append("Q\t6\tNote for Gus\tg\t0\t0\t3600\ta title\t\n");
+        b.Append("S\tT\t0\t0\t\tTalk to Fay for Note\t@Take this note to Gus for me.\t8\n");
+        b.Append("S\tG\t1\t702\tNote\tGive Note to Gus\t@From Fay? Give it here.\t9\n");
+        // one talk, three quests that go on with the same step: a longer one first, then two of the same length
+        b.Append("Q\t8\tHal: rats and spiders\tk\t0\t0\t72000\ta title\t\n");
+        b.Append("S\tT\t0\t0\t\tTalk to Hal to start\t@Rats in the cellar again. Get r\t10\n");
+        b.Append("S\tK\t3\t0\t\tKill 3 Cellar Rat\t\t11\n");
+        b.Append("S\tK\t2\t0\t\tKill 2 Cellar Spider\t\t12\n");
+        b.Append("S\tT\t0\t0\t\tGo back to Hal\t@Good riddance.\t10\n");
+        b.Append("Q\t9\tHal: a rat's tail\tk\t0\t0\t72000\ta title\t\n");
+        b.Append("S\tT\t0\t0\t\tTalk to Hal to start\t@Rats in the cellar again. Get r\t10\n");
+        b.Append("S\tK\t3\t0\t\tKill 3 Cellar Rat\t\t11\n");
+        b.Append("S\tT\t0\t0\t\tGo back to Hal\t@Good riddance.\t10\n");
+        b.Append("Q\t7\tRat task (Hal)\tk\t0\t0\t72000\t1,000 xp\t\n");
+        b.Append("S\tT\t0\t0\t\tTalk to Hal to start\t@Rats in the cellar again. Get r\t10\n");
+        b.Append("S\tK\t3\t0\t\tKill 3 Cellar Rat\t\t11\n");
+        b.Append("S\tT\t0\t0\t\tGo back to Hal\t@Good riddance.\t10\n");
+        // one talk, quests that go on in two ways (the shorter one comes last)
+        b.Append("Q\t10\tHerb for Ida\tg\t0\t0\t0\ta title\t\n");
+        b.Append("S\tT\t0\t0\t\tTalk to Ida\t@I need herbs, and I need hides.\t13\n");
+        b.Append("S\tP\t1\t703\tHerb\tPick up Herb\t\t14\n");
+        b.Append("S\tG\t1\t703\tHerb\tGive Herb to Ida\t@Fresh. Good.\t13\n");
+        b.Append("Q\t12\tHerb Tea for Ida\tg\t0\t0\t0\ta title\t\n");
+        b.Append("S\tT\t0\t0\t\tTalk to Ida\t@I need herbs, and I need hides.\t13\n");
+        b.Append("S\tP\t1\t703\tHerb\tPick up Herb\t\t14\n");
+        b.Append("S\tM\t1\t705\tHerb Tea\tMake Herb Tea: use Kettle on Herb\t\t\n");
+        b.Append("S\tG\t1\t705\tHerb Tea\tGive Herb Tea to Ida\t@Hot. Good.\t13\n");
+        b.Append("Q\t11\tHide for Ida\tg\t0\t0\t0\t500 xp\t\n");
+        b.Append("S\tT\t0\t0\t\tTalk to Ida\t@I need herbs, and I need hides.\t13\n");
+        b.Append("S\tG\t1\t704\tHide\tGive Hide to Ida\t@That will do.\t13\n");
+        // one talk, nine ways on
+        for (int i = 1; i <= 9; i++)
+        {
+            b.Append("Q\t" + (19 + i) + "\tJo: crate " + i + "\tt\t0\t0\t0\ta title\t\n");
+            b.Append("S\tT\t0\t0\t\tTalk to Jo\t@Nine crates, nine errands.\t15\n");
+            b.Append("S\tU\t0\t0\t\tUse Crate " + i + "\t\t" + (15 + i) + "\n");
+        }
+        // two NPCs of one name, each with a quest of its own and no words on record
+        b.Append("Q\t13\tGuard: the north gate\tt\t0\t0\t0\ta title\t\n");
+        b.Append("S\tT\t0\t0\t\tTalk to Guard\t\t25\n");
+        b.Append("S\tU\t0\t0\t\tUse North Gate\t\t26\n");
+        b.Append("Q\t14\tGuard: the south gate\tt\t0\t0\t0\ta title\t\n");
+        b.Append("S\tT\t0\t0\t\tTalk to Guard\t\t34\n");
+        b.Append("S\tU\t0\t0\t\tUse South Gate\t\t27\n");
+        // up to level 20
+        b.Append("Q\t15\tKit: for the young\tt\t0\t20\t0\ta title\t\n");
+        b.Append("S\tT\t0\t0\t\tTalk to Kit\t@Off you go, little one.\t28\n");
+        b.Append("S\tU\t0\t0\t\tUse Old Well\t\t6\n");
+        // a way to the NPC first
+        b.Append("Q\t16\tLia: the cellar chest\tt\t0\t0\t0\ta title\t\n");
+        b.Append("S\tU\t0\t0\t\tUse Trapdoor\t\t30\n");
+        b.Append("S\tT\t0\t0\t\tTalk to Lia\t@You made it down here. Good.\t29\n");
+        b.Append("S\tC\t0\t0\t\tOpen Chest\t\t31\n");
+        // an NPC the table has at two places a few steps apart
+        b.Append("Q\t17\tTwin: a riddle\tt\t0\t0\t0\ta title\t\n");
+        b.Append("S\tT\t0\t0\t\tTalk to Twin\t@Answer me this, traveler.\t32\n");
+        b.Append("S\tU\t0\t0\t\tUse Riddle Stone\t\t33\n");
+        // the words that end one quest begin the next; and a longer quest has both in it
+        b.Append("Q\t18\tNed: first errand\tt\t0\t0\t0\ta title\t\n");
+        b.Append("S\tT\t0\t0\t\tTalk to Ned\t@I have two errands for you.\t35\n");
+        b.Append("S\tU\t0\t0\t\tUse Crate 1\t\t16\n");
+        b.Append("S\tT\t0\t0\t\tGo back to Ned\t@Well done. Now for the second.\t35\n");
+        b.Append("Q\t19\tNed: second errand\tt\t0\t0\t0\ta title\t\n");
+        b.Append("S\tT\t0\t0\t\tTalk to Ned\t@Well done. Now for the second.\t35\n");
+        b.Append("S\tU\t0\t0\t\tUse Crate 2\t\t17\n");
+        b.Append("Q\t29\tNed: both errands\tt\t0\t0\t0\ta title\t\n");
+        b.Append("S\tT\t0\t0\t\tTalk to Ned\t@I have two errands for you.\t35\n");
+        b.Append("S\tU\t0\t0\t\tUse Crate 1\t\t16\n");
+        b.Append("S\tT\t0\t0\t\tGo back to Ned\t@Well done. Now for the second.\t35\n");
+        b.Append("S\tU\t0\t0\t\tUse Crate 2\t\t17\n");
+        b.Append("S\tT\t0\t0\t\tGo back to Ned\t@That is all. My thanks.\t35\n");
+        // one quest, and two NPCs of one name who both have it
+        b.Append("Q\t30\tCrier: the news\tt\t0\t0\t0\ta title\t\n");
+        b.Append("S\tT\t0\t0\t\tTalk to Crier\t@Hear ye, hear ye! News from the\t36\n");
+        b.Append("S\tU\t0\t0\t\tUse Crate 3\t\t18\n");
+        // a quest that begins with something to get: no talk hands it out
+        b.Append("Q\t31\tFang for Cy\tg\t0\t0\t0\ta title\t\n");
+        b.Append("S\tL\t1\t706\tFang\tLoot Fang from Gray Wolf\t\t2\n");
+        b.Append("S\tG\t1\t706\tFang\tGive Fang to Cy\t@A fine fang.\t4\n");
+        return b.ToString();
+    }
+
+    /// <summary>
+    /// An engine on the hand-out table, every one of its NPCs in sight, you among them, and one look taken:
+    /// with /wp autostart on, the way 1.14 came. (As it comes since 1.15: OfferEngine.)
+    /// </summary>
+    static Engine TakeEngine(out FakeGame g, out FakeDrawer d, out int t, out QuestTable table)
+    {
+        Engine e = OfferEngine(out g, out d, out t, out table);
+        e.Settings.AutoStart = true;
+        return e;
+    }
+
+    /// <summary>The same engine as it comes: a quest that an NPC hands you is shown, and starts at a click.</summary>
+    static Engine OfferEngine(out FakeGame g, out FakeDrawer d, out int t, out QuestTable table)
+    {
+        Engine e = RouteEngine(MiniWorld(null), out g, out d);
+        string text = TakeQuestText();
+        table = QuestTable.Parse(new StringReader(text));
+        e.SetQuests(table);
+        e.SetQuestTies(QuestTies.Parse(new StringReader(text)));
+        e.Settings.Routes = false;          // straight markers: the fast way has its own tests
+        utcNow = T0;
+        g.Me = Bea.Offset(0, -6, 0);
+        g.Npc(101, "Ann", TakeAnn);
+        g.Npc(103, "Bo", TakeBo);
+        g.Npc(104, "Cy", TakeCy);
+        g.Npc(105, "Dot", TakeDot);
+        g.Npc(107, "Eli", TakeEli);
+        g.Npc(108, "Fay", TakeFay);
+        g.Npc(109, "Gus", TakeGus);
+        g.Npc(110, "Hal", TakeHal);
+        g.Npc(113, "Ida", TakeIda);
+        g.Npc(115, "Jo", TakeJo);
+        g.Npc(134, "Guard", TakeGuardS);
+        g.Npc(125, "Guard", TakeGuardN);
+        g.Npc(128, "Kit", TakeKit);
+        g.Npc(129, "Lia", TakeLia);
+        g.Npc(132, "Twin", TakeTwinA.Offset(3, 0, 0));
+        g.Npc(135, "Ned", TakeNed);
+        g.Npc(136, "Crier", TakeCrierA);
+        g.Npc(137, "Crier", TakeCrierB);
+        t = Run(e, 1000, 1300);
+        g.Chat.Clear();
+        return e;
+    }
+
+    /// <summary>The quests that can be had from the NPCs in sight, as the last look has them: "Ann:1 Bo:2 ...", in the look's order.</summary>
+    static string Opens(Engine e)
+    {
+        List<string> l = new List<string>();
+        foreach (Engine.NpcOpen o in e.NpcOpens) l.Add(o.Name + ":" + o.Quest.Id.ToString(CultureInfo.InvariantCulture));
+        return string.Join(" ", l.ToArray());
+    }
+
+    /// <summary>Runs on until the game has just been asked about the NPCs around: the next look by the clock is a second off.</summary>
+    static int JustLooked(Engine e, FakeGame g, int t)
+    {
+        int looks = g.NpcLooks;
+        while (g.NpcLooks == looks) t = Run(e, t + 16, 50);
+        return t;
+    }
+
+    static void QuestTakeTests()
+    {
+        section = "quest: handed out by an NPC, /wp autostart on (1.14)";
+        Engine.UtcSource realClock = Engine.UtcClock;
+        Engine.UtcClock = delegate { return utcNow; };
+        try { QuestTakeBody(); }
+        finally { Engine.UtcClock = realClock; }
+    }
+
+    static void QuestTakeBody()
+    {
+        FakeGame g; FakeDrawer d; int t, mark;
+        QuestTable table;
+        Engine e = TakeEngine(out g, out d, out t, out table);
+        Check("the talks a quest begins with: the first thing it asks of you, when that is a talk; a way there may come before it",
+            Engine.TalkOf(table.ById(1)) == 0 && Engine.TalkOf(table.ById(16)) == 1 && Engine.TalkOf(table.ById(4)) == 0);
+        Quest handIn = Parsed("O\t1\tBea\n" + Spot(Bea, true, 1) + "Q\t1\tFang for Bea\tg\t0\t0\t0\ta title\t\nS\tG\t1\t601\tFang\tGive Fang to Bea\t\t1\nS\tT\t0\t0\t\tTalk to Bea\t\t1\n").ById(1);
+        Quest wayOnly = Parsed("O\t1\tBea\n" + Spot(Bea, true, 1) + "Q\t1\tA walk\to\t0\t0\t0\ta title\t\nS\tU\t0\t0\t\tUse Door\t\t1\n").ById(1);
+        Quest comeBack = Parsed("O\t1\tBea\n" + Spot(Bea, true, 1) + "Q\t1\tBea at the end of the way\tt\t0\t0\t0\ta title\t\nS\tU\t0\t0\t\tUse Door\t\t1\nS\tT\t0\t0\t\tTalk to Bea\t\t1\n").ById(1);
+        Check("...none where a quest begins with a hand-in, asks nothing of you, or has its one talk at the end of the way (that NPC is where the reward waits)",
+            Engine.TalkOf(handIn) == -1 && Engine.TalkOf(wayOnly) == -1 && Engine.TalkOf(comeBack) == -1);
+        Check("what can be had from the NPCs in sight: every quest that begins with a talk to one of them and is for you (not Kit's: up to level 20). An NPC the table has at two places has its quest once; two NPCs who have the same quest have it each",
+            Opens(e) == AllOpen, Opens(e));
+        Check("...a quest that begins with something to get is not among them", Engine.TalkOf(table.ById(31)) == -1);
+        Check("...each with the NPC's id, its name as the game shows it, how far it stands, and the talk", e.NpcOpens[0].Id == 101 && e.NpcOpens[0].Name == "Ann" && e.NpcOpens[0].Step == 0
+            && Math.Abs(e.NpcOpens[0].Away - Math.Sqrt(20 * 20 + 6 * 6)) < 1e-6 && e.NpcOpens[23].Id == 129 && e.NpcOpens[23].Step == 1, e.NpcOpens[0].Away.ToString());
+        Check("a ! over each of them (Ann's gray: 5,000 xp is little at level 126)", NpcAt(d.Last, TakeAnn) == "bang_gray" && NpcAt(d.Last, TakeHal) == "bang" && NpcAt(d.Last, TakeKit) == ""
+            && NpcAt(d.Last, TakeCy) == "", NpcKeysOf(d.Last));
+
+        // ---- lines that are not the hand-over
+        e.ChatLine("AnotherPlayer tells you, \"Wolves have been at my sheep again.\"\n");
+        e.ChatLine("Ann tells you, \"Lovely weather.\"\n");
+        e.ChatLine("Ann says, \"Wolves have been at my sheep again.\"\n");
+        e.ChatLine("You say, \"Dot points at the old well and sighs.\"\n");
+        e.ChatLine("You tell Dot, \"Dot points at the old well and sighs.\"\n");
+        e.ChatLine("You shout, \"Dot points at the old well and sighs.\"\n");
+        e.ChatLine("[WP] Dot points at the old well and sighs.\n");
+        const string DotDoes = "Dot points at the old well and sighs.";
+        e.ChatLine(DotDoes + new string('.', 4001 - DotDoes.Length));
+        e.ChatLine("");
+        e.ChatLine(null);
+        e.ChatLine("Kit tells you, \"Off you go, little one.\"\n");
+        e.ChatLine("AnotherPlayer says, \"Dot points at the old well and sighs.\"\n");
+        e.ChatLine("AnotherPlayer tells you, \"Dot points at the old well and sighs.\"\n");
+        e.ChatLine("AnotherPlayer Dot points at the old well and sighs.\n");
+        e.ChatLine("[Trade] AnotherPlayer says, \"Eli bows low and blesses you.\"\n");
+        e.ChatLine("AnotherPlayer bows low and blesses you.\n");
+        e.ChatLine("Elite Guard bows low and blesses you.\n");
+        e.ChatLine("Eli\tbows low and blesses you.\n");
+        t = Run(e, t + 16, 1300);
+        Check("her words from somebody else, other words from her, her words said aloud, what you say yourself, the plugin's own lines, a line too long to be one, the words of a quest that is not for you: nothing",
+            e.Quest == null && g.Chat.Count == 0 && Opens(e) == AllOpen && !e.NpcTook(table.ById(1)) && !e.NpcTook(table.ById(3)) && !e.NpcTook(table.ById(15)), Since(g, 0) + Opens(e));
+        Check("...words that are not told to you alone, when a player says them, tells them to you or acts them out (a line with that player's name in front): nothing",
+            !e.NpcTook(table.ById(3)) && !e.NpcTook(table.ById(4)));
+
+        // ---- one NPC, one quest
+        t = JustLooked(e, g, t);
+        int looks = g.NpcLooks;
+        mark = g.Chat.Count;
+        Check("the game's line stays the game's", !e.ChatLine(AnnSays));
+        Check("Ann says what she says as she hands her task out: it starts, at the step after the talk", e.Quest != null && e.Quest.Id == 1 && e.QuestStepIndex == 1 && e.QuestFollowed
+            && e.HasTarget && e.Target.Name == "Gray Wolf", e.Quest == null ? "none" : e.Quest.Id + " " + e.QuestStepIndex);
+        Check("chat says who gave it (and, the first time, how to switch that off), then the quest as ever", g.Chat.Count == mark + 6
+            && g.Chat[mark] == "[WP] Ann gave you a quest." + TakeHint
+            && g.Chat[mark + 1] == "[WP] Quest: Wolf task (Ann). Reward: 5,000 xp. Again after 20 hours." && g.Chat[mark + 2] == "[WP] 1. Talk to Ann to start"
+            && g.Chat[mark + 3] == "[WP] 2. Kill 5 Gray Wolf" && g.Chat[mark + 4] == "[WP] 3. Go back to Ann"
+            && g.Chat[mark + 5].StartsWith("[WP] Step 2 of 3: Kill 5 Gray Wolf. Around ", StringComparison.Ordinal), Since(g, mark));
+        Check("it is yours now: not one of the quests that can be had any more, at once", e.NpcTook(table.ById(1)) && Opens(e) == AllOpen.Substring(6), Opens(e));
+        t = Run(e, t + 16, 300);
+        Check("...and her ! goes at the next pass, not a second later", NpcAt(d.Last, TakeAnn) == "" && NpcAt(d.Last, TakeHal) == "bang" && g.NpcLooks == looks + 1, NpcKeysOf(d.Last) + " " + (g.NpcLooks - looks));
+        mark = g.Chat.Count;
+        e.ChatLine(AnnSays);
+        Check("she says it again: nothing more", g.Chat.Count == mark && e.QuestStepIndex == 1);
+        Check("nothing was sent to the server", g.Typed.Count == 0);
+
+        // ---- another one while you follow that: the new one starts, with a way back
+        mark = g.Chat.Count;
+        e.ChatLine("Bo tells you, \"Morning.\"\n");
+        Check("Bo's has no words on record: whatever he tells you starts it. No hint a second time; the quest you were on is a click away",
+            e.Quest.Id == 2 && e.QuestStepIndex == 1 && g.Chat[mark] == "[WP] Bo gave you a quest. You were on <Tell:IIDString:" + Engine.LinkId + ":R1.1>Wolf task (Ann)</Tell>, step 2 of 3: click it to go back."
+            && g.Chat[mark + 1] == "[WP] Quest: Letter for Cy. Reward: a title." && SaidSince(g, mark, "[WP] Step 2 of 2: Give Letter to Cy. At "), Since(g, mark));
+        mark = g.Chat.Count;
+        e.Click("R1.1");
+        Check("a click on it: back on Ann's task where you were", e.Quest.Id == 1 && e.QuestStepIndex == 1 && SaidSince(g, mark, "[WP] Quest: Wolf task (Ann).")
+            && SaidSince(g, mark, "[WP] Step 2 of 3: Kill 5 Gray Wolf."), Since(g, mark));
+        mark = g.Chat.Count;
+        e.Click("R1.2");
+        Check("...the link has the step in it", e.QuestStepIndex == 2 && SaidSince(g, mark, "[WP] Step 3 of 3: Go back to Ann."), Since(g, mark));
+        e.Click("R1.0");
+        Check("...the first step too", e.Quest.Id == 1 && e.QuestStepIndex == 0);
+        mark = g.Chat.Count;
+        foreach (string bad in new string[] { "R", "R1", "R1.", "R.1", "R1.3", "R99.0", "R-1.0", "R1.-1", "R1.1x", "Rx.1", "R 1.1", "R1,1", "R0.0" }) e.Click(bad);
+        Check("a link that names no quest, no step, or a step the quest doesn't have: nothing", e.Quest.Id == 1 && e.QuestStepIndex == 0 && g.Chat.Count == mark, Since(g, mark));
+        e.Click("R2.1");
+        Check("(back on Bo's letter)", e.Quest.Id == 2 && e.QuestStepIndex == 1);
+        FakeGame g0; FakeDrawer d0;
+        Engine e0 = RouteEngine(MiniWorld(null), out g0, out d0);
+        e0.Click("R1.1");
+        Check("with no quest table at all, such a link does nothing", e0.Quest == null && g0.Chat.Count == 0);
+
+        // ---- finished: can it be had again any time?
+        t = Run(e, t + 16, 1300);
+        Check("Bo's ! is gone as well", NpcAt(d.Last, TakeBo) == "" && e.NpcTook(table.ById(2)));
+        mark = g.Chat.Count;
+        e.ChatLine("You give Cy Letter.\n");
+        t = Run(e, t + 16, 1300);
+        Check("the letter handed in: that quest can be done again any time, so Bo has his ! again", e.Quest == null && SaidSince(g, mark, "That was the last step of Letter for Cy.")
+            && !e.NpcTook(table.ById(2)) && NpcAt(d.Last, TakeBo) == "bang", Since(g, mark) + NpcKeysOf(d.Last));
+        e.Click("R1.2");
+        mark = g.Chat.Count;
+        e.ChatLine("Ann tells you, \"You have my thanks, and this.\"\n");
+        t = Run(e, t + 16, 1300);
+        Check("Ann's task done (again after 20 hours): it stays hers to give later, no ! until your quest list says more", e.Quest == null
+            && SaidSince(g, mark, "That was the last step of Wolf task (Ann).") && e.NpcTook(table.ById(1)) && NpcAt(d.Last, TakeAnn) == "", Since(g, mark) + NpcKeysOf(d.Last));
+
+        // ---- your quest list takes over where it can
+        Feed(e, QLine("somethingelse", 1, utcNow - 50, "Something else", -1, 0));
+        t = Run(e, t + 16, Engine.TrackQuietMs + 1300);
+        Check("a quest list with nothing about her task: still no !", e.NpcTook(table.ById(1)) && NpcAt(d.Last, TakeAnn) == "");
+        Feed(e, QLine("wolfwait", 1, utcNow - 50, "Wolf task wait", -1, 72000));
+        t = Run(e, t + 16, Engine.TrackQuietMs + 1300);
+        Check("the list has its timer running: from here on the list says when it is open again", !e.NpcTook(table.ById(1)) && NpcAt(d.Last, TakeAnn) == "");
+        utcNow += 72001;
+        t = Run(e, t + 16, 1300);
+        Check("...twenty hours on: her ! again", NpcAt(d.Last, TakeAnn) == "bang_gray", NpcKeysOf(d.Last));
+        e.ChatLine(AnnSays);
+        Check("(taken again)", e.Quest.Id == 1 && e.NpcTook(table.ById(1)));
+        Feed(e, QLine("wolfwait", 1, utcNow - 72100, "Wolf task wait", -1, 72000));
+        t = Run(e, t + 16, Engine.TrackQuietMs + 1300);
+        Check("a list read while it is under way, with the old timer run out: that says nothing about now, no !", e.NpcTook(table.ById(1)) && NpcAt(d.Last, TakeAnn) == "");
+        Feed(e, QLine("wolfkillcount", 2, utcNow - 5, "Wolf Kill Task", 5, 0));
+        t = Run(e, t + 16, Engine.TrackQuietMs + 1300);
+        Check("the list has its kill count: the list's to tell", !e.NpcTook(table.ById(1)) && NpcAt(d.Last, TakeAnn) == "");
+        e.Command("quest clear");
+        Check("nothing was sent to the server", g.Typed.Count == 0);
+
+        // ---- the next character
+        e.ChatLine("Dot points at the old well and sighs.\n");
+        Check("words the game says of an NPC, not told to you alone: taken as they come", e.Quest != null && e.Quest.Id == 3 && e.QuestStepIndex == 1 && e.NpcTook(table.ById(3)));
+        e.Command("quest next");
+        e.ChatLine("Dot tells you, \"My ring! Bless you.\"\n");
+        t = Run(e, t + 16, 1300);
+        Check("her quest done, and it is one to be done once: no ! again", e.Quest == null && e.NpcTook(table.ById(3)) && NpcAt(d.Last, TakeDot) == "", NpcKeysOf(d.Last));
+        mark = g.Chat.Count;
+        e.Logoff();
+        e.Tracker.Set(new List<QuestFlag>(), utcNow);
+        e.TrackerChanged();
+        t = Run(e, t + 16, 1300);
+        Check("logged off: what was handed out is forgotten with the character, every ! is back", !e.NpcTook(table.ById(3)) && Opens(e) == AllOpen && NpcAt(d.Last, TakeDot) == "bang", Opens(e));
+        mark = g.Chat.Count;
+        e.ChatLine("DOT POINTS AT THE OLD WELL AND SIGHS.\n");
+        Check("the next character is told the hint once as well (capitals don't matter)", e.Quest.Id == 3 && g.Chat[mark] == "[WP] Dot gave you a quest." + TakeHint, Since(g, mark));
+        e.Command("quest clear");
+        e.Logoff();
+        t = Run(e, t + 16, 1300);
+        e.ChatLine(DotDoes + new string('.', 4000 - DotDoes.Length));
+        Check("(a line of 4,000 letters is still a line)", e.Quest != null && e.Quest.Id == 3);
+        e.Command("quest clear");
+
+        // ---- the talk is all there is
+        mark = g.Chat.Count;
+        e.ChatLine("Eli bows low and blesses you.\n");
+        t = Run(e, t + 16, 300);
+        Check("a quest that the talk is all of: nothing to start, nothing said; its ! goes", e.Quest == null && g.Chat.Count == mark && e.NpcTook(table.ById(4)) && NpcAt(d.Last, TakeEli) == "", Since(g, mark));
+        e.Logoff();
+        t = Run(e, t + 16, 1300);
+        e.ChatLine("BOWS low and blesses you.\n");
+        Check("(the game's line may begin with the words themselves, with no name in front)", e.NpcTook(table.ById(4)));
+        e.Logoff();
+        t = Run(e, t + 16, 1300);
+        e.Command("quest eli");
+        t = Run(e, t + 16, 1300);
+        mark = g.Chat.Count;
+        e.ChatLine("Eli bows low and blesses you.\n");
+        t = Run(e, t + 16, 300);
+        Check("the same quest picked and followed: the talk is its last step, and it stays handed out all the same (it can be done again any time, but the talk has just happened)",
+            e.Quest == null && Said(g, mark) == "[WP] That was the last step of Eli: a blessing.\n" && e.NpcTook(table.ById(4)) && NpcAt(d.Last, TakeEli) == "", Said(g, mark));
+        e.Logoff();
+        t = Run(e, t + 16, 1300);
+        e.Command("quest eli");
+        e.Command("here");
+        t = Run(e, t + 16, 1300);
+        mark = g.Chat.Count;
+        e.ChatLine("Eli bows low and blesses you.\n");
+        t = Run(e, t + 16, 300);
+        Check("...and picked but on hold: the same", e.Quest == null && SaidSince(g, mark, "[WP] That was the last step of Eli: a blessing.") && e.NpcTook(table.ById(4))
+            && NpcAt(d.Last, TakeEli) == "", Said(g, mark));
+        e.Command("clear");
+
+        // ---- one talk, two quests on record
+        mark = g.Chat.Count;
+        e.ChatLine("Fay tells you, \"Take this note to Gus for me.\"\n");
+        Check("one that the talk is all of and one that goes on: the one that goes on starts, and it is the only one", e.Quest.Id == 6 && e.QuestStepIndex == 1
+            && g.Chat[mark] == "[WP] Fay gave you a quest." + TakeHint && e.NpcTook(table.ById(5)) && e.NpcTook(table.ById(6)), Since(g, mark));
+        e.Command("quest clear");
+
+        // ---- one talk, three quests that go on the same way
+        mark = g.Chat.Count;
+        e.ChatLine(HalSays);
+        Check("three quests begin with Hal's words and go on with the same step: the plainest starts (the fewest steps; of two with as many, the lower number), and chat says there are more",
+            e.Quest.Id == 7 && e.QuestStepIndex == 1
+            && g.Chat[mark] == "[WP] Hal gave you a quest. It is the plainest of 3 on record that begin with this talk (/wp quest hal finds the others)."
+            && e.NpcTook(table.ById(7)) && e.NpcTook(table.ById(8)) && e.NpcTook(table.ById(9)), Since(g, mark));
+        t = Run(e, t + 16, 300);
+        Check("...his ! is gone: the talk has happened, whatever it handed out", NpcAt(d.Last, TakeHal) == "");
+        e.Command("quest clear");
+
+        // ---- one talk, two ways on
+        mark = g.Chat.Count;
+        e.ChatLine(IdaSays);
+        Check("Ida's words begin three quests that go on in two ways: nothing starts; the plainest of each way is listed, the one with fewer steps first", e.Quest == null
+            && g.Chat.Count == mark + 3 && g.Chat[mark] == "[WP] That talk with Ida begins 2 quests on record. Click one, or /wp quest 1:"
+            && g.Chat[mark + 1] == "[WP] 1. <Tell:IIDString:" + Engine.LinkId + ":Q11>Hide for Ida</Tell> (2 steps: 500 xp)"
+            && g.Chat[mark + 2] == "[WP] 2. <Tell:IIDString:" + Engine.LinkId + ":Q10>Herb for Ida</Tell> (3 steps: a title)", Since(g, mark));
+        Check("...they are the window's list too, each with the step after the talk", e.QuestResults.Count == 2 && e.QuestResults[0].Quest.Id == 11 && e.QuestResults[0].Step == 1
+            && e.QuestResults[1].Quest.Id == 10 && e.QuestResults[1].Step == 1 && e.QuestResults[0].Counter == "");
+        Check("...all three are taken", e.NpcTook(table.ById(10)) && e.NpcTook(table.ById(11)) && e.NpcTook(table.ById(12)));
+        mark = g.Chat.Count;
+        e.Click("Q10");
+        Check("a click on one: it starts at the step after the talk", e.Quest.Id == 10 && e.QuestStepIndex == 1 && SaidSince(g, mark, "[WP] Step 2 of 3: Pick up Herb. At "), Since(g, mark));
+        e.Command("quest 1");
+        Check("/wp quest 1 picks the first", e.Quest.Id == 11 && e.QuestStepIndex == 1);
+        mark = g.Chat.Count;
+        e.ChatLine(IdaSays);
+        Check("she says it again: no second list", g.Chat.Count == mark && e.Quest.Id == 11);
+
+        // ---- one talk, nine ways on, while you follow something else
+        mark = g.Chat.Count;
+        e.ChatLine("Jo tells you, \"Nine crates, nine errands. Pick one.\"\n");
+        Check("nine ways on: the first eight listed; the quest you follow stays", e.Quest.Id == 11 && e.QuestStepIndex == 1 && g.Chat.Count == mark + 9
+            && g.Chat[mark] == "[WP] That talk with Jo begins 9 quests on record. Here are the first 8. Click one, or /wp quest 1:"
+            && g.Chat[mark + 1] == "[WP] 1. <Tell:IIDString:" + Engine.LinkId + ":Q20>Jo: crate 1</Tell> (2 steps: a title)"
+            && g.Chat[mark + 8] == "[WP] 8. <Tell:IIDString:" + Engine.LinkId + ":Q27>Jo: crate 8</Tell> (2 steps: a title)" && e.NpcTook(table.ById(28)), Since(g, mark));
+        mark = g.Chat.Count;
+        e.ChatLine("Jo tells you, \"Nine crates, nine errands. Pick one.\"\n");
+        Check("he says it again right away, before the NPCs are looked at again: no second list", g.Chat.Count == mark && Opens(e).IndexOf("Jo:", StringComparison.Ordinal) < 0, Since(g, mark));
+        e.Command("quest clear");
+        Check("nothing was sent to the server", g.Typed.Count == 0);
+
+        // ---- two NPCs of one name
+        g.Me = TakeGuardS.Offset(0, 3, 0);
+        t = Run(e, t + 16, 1300);
+        mark = g.Chat.Count;
+        e.ChatLine("Guard tells you, \"Halt.\"\n");
+        Check("two guards in sight, each with a quest of his own and no words on record: the one you stand next to is the one who spoke", e.Quest != null && e.Quest.Id == 14
+            && g.Chat[mark] == "[WP] Guard gave you a quest." && e.NpcTook(table.ById(14)) && !e.NpcTook(table.ById(13)), Since(g, mark));
+        e.Command("quest clear");
+        e.Logoff();
+        g.Me = TakeGuardN.Offset(20, 0, 0);
+        t = Run(e, t + 16, 1300);
+        Check("(you stand as far from the one as from the other, and both have their quests)", Opens(e).IndexOf("Guard:14 Guard:13", StringComparison.Ordinal) > 0
+            && e.NpcOpens.Find(delegate(Engine.NpcOpen o) { return o.Id == 125; }).Away == e.NpcOpens.Find(delegate(Engine.NpcOpen o) { return o.Id == 134; }).Away, Opens(e));
+        e.ChatLine("Guard tells you, \"Halt.\"\n");
+        Check("...then the one with the lower id counts as the one who spoke, whichever the game lists first", e.Quest != null && e.Quest.Id == 13 && !e.NpcTook(table.ById(14)));
+        e.Command("quest clear");
+
+        // ---- two NPCs of one name who have the same quest
+        g.Me = Bea.Offset(0, -6, 0);
+        t = Run(e, t + 16, 1300);
+        mark = g.Chat.Count;
+        e.ChatLine("Crier tells you, \"Hear ye, hear ye! News from the capital.\"\n");
+        Check("two criers who both have the one quest: it starts once, and neither has it to give any more", e.Quest != null && e.Quest.Id == 30
+            && g.Chat[mark].StartsWith("[WP] Crier gave you a quest.", StringComparison.Ordinal) && g.Chat[mark].IndexOf("plainest", StringComparison.Ordinal) < 0
+            && Opens(e).IndexOf("Crier", StringComparison.Ordinal) < 0, Since(g, mark) + Opens(e));
+        t = Run(e, t + 16, 300);
+        Check("...no ! over either", NpcAt(d.Last, TakeCrierA) == "" && NpcAt(d.Last, TakeCrierB) == "", NpcKeysOf(d.Last));
+        e.Command("quest clear");
+
+        // ---- an NPC the table has at two places
+        g.Me = Bea.Offset(0, -6, 0);
+        t = Run(e, t + 16, 1300);
+        mark = g.Chat.Count;
+        e.ChatLine("Twin tells you, \"Answer me this, traveler.\"\n");
+        Check("an NPC standing between two of the table's places for it: one quest, not the plainest of two", e.Quest.Id == 17 && g.Chat[mark] == "[WP] Twin gave you a quest.", Since(g, mark));
+        e.Command("quest clear");
+        Check("nothing was sent to the server", g.Typed.Count == 0);
+    }
+
+    /// <summary>The quest you follow and what an NPC hands out: which of them a line belongs to.</summary>
+    static void QuestTakeFollowTests()
+    {
+        section = "quest: handed out while you follow one, /wp autostart on (1.14)";
+        Engine.UtcSource realClock = Engine.UtcClock;
+        Engine.UtcClock = delegate { return utcNow; };
+        try { QuestTakeFollowBody(); }
+        finally { Engine.UtcClock = realClock; }
+    }
+
+    static void QuestTakeFollowBody()
+    {
+        FakeGame g; FakeDrawer d; int t, mark;
+        QuestTable table;
+        Engine e = TakeEngine(out g, out d, out t, out table);
+
+        // ---- the quest you follow is at this very talk
+        e.Command("quest wolf task");
+        t = Run(e, t + 16, 1300);
+        mark = g.Chat.Count;
+        e.ChatLine(AnnSays);
+        Check("you follow Ann's task and stand at its first step: her words tick that step off, as ever, and that is all", e.Quest.Id == 1 && e.QuestStepIndex == 1
+            && g.Chat.Count == mark + 1 && g.Chat[mark].StartsWith("[WP] Step 2 of 3: Kill 5 Gray Wolf.", StringComparison.Ordinal), Since(g, mark));
+        Check("...the talk has happened all the same: taken", e.NpcTook(table.ById(1)));
+        e.Command("quest clear");
+
+        // ---- on your way to the talk
+        e.Command("quest cellar chest");
+        t = Run(e, t + 16, 1300);
+        Check("(Lia's quest begins with a way down; you are at its first step)", e.Quest.Id == 16 && e.QuestStepIndex == 0);
+        mark = g.Chat.Count;
+        e.ChatLine("Lia tells you, \"You made it down here. Good.\"\n");
+        Check("the quest you follow, and its talk comes before you ticked the way there off: it goes on from the talk, with nothing started anew", e.Quest.Id == 16 && e.QuestStepIndex == 2
+            && g.Chat.Count == mark + 1 && g.Chat[mark].StartsWith("[WP] Step 3 of 3: Open Chest.", StringComparison.Ordinal), Since(g, mark));
+        e.Command("quest clear");
+        e.Logoff();
+        t = Run(e, t + 16, 1300);
+
+        // ---- on hold
+        e.Command("quest cellar chest");
+        e.Command("here");
+        Check("(the quest on hold: you marked something of your own)", e.Quest.Id == 16 && !e.QuestFollowed && e.HasTarget && e.Target.Name == "Here");
+        t = Run(e, t + 16, 1300);
+        mark = g.Chat.Count;
+        e.ChatLine("Lia tells you, \"You made it down here. Good.\"\n");
+        Check("a quest on hold whose talk happens: it is followed again, from the step after", e.Quest.Id == 16 && e.QuestFollowed && e.QuestStepIndex == 2 && e.Target.Name == "Chest"
+            && !SaidSince(g, mark, "gave you a quest"), Since(g, mark));
+        e.Command("quest clear");
+        e.Logoff();
+        t = Run(e, t + 16, 1300);
+
+        // ---- past the talk by hand since the last look
+        t = JustLooked(e, g, t);
+        e.Command("quest cellar chest");
+        e.Command("quest next");
+        e.Command("quest next");
+        Check("(stepped past Lia's talk by hand, with no look at the NPCs in between)", e.QuestStepIndex == 2 && Opens(e).IndexOf("Lia:16", StringComparison.Ordinal) > 0);
+        e.Command("quest back");
+        e.Command("quest next");
+        mark = g.Chat.Count;
+        e.ChatLine("Lia tells you, \"You made it down here. Good.\"\n");
+        Check("her words after that: the quest stays where you put it", e.Quest.Id == 16 && e.QuestStepIndex == 2 && g.Chat.Count == mark, Since(g, mark));
+        e.Command("quest clear");
+        e.Logoff();
+        t = Run(e, t + 16, 1300);
+
+        // ---- the NPC of the quest you follow says its opening words again
+        e.Command("quest rat task");
+        e.Command("quest next");
+        t = Run(e, t + 16, 1300);
+        Check("(you follow Hal's rat task, past the talk, without his having said a word: his two other quests can still be had)", e.Quest.Id == 7 && e.QuestStepIndex == 1
+            && Opens(e).IndexOf("Hal:8 Hal:9 Ida", StringComparison.Ordinal) > 0 && Opens(e).IndexOf("Hal:7", StringComparison.Ordinal) < 0, Opens(e));
+        mark = g.Chat.Count;
+        e.ChatLine(HalSays);
+        Check("Hal says his opening words while you are on a quest that began with them: he is saying them again, nothing new starts", e.Quest.Id == 7 && e.QuestStepIndex == 1
+            && g.Chat.Count == mark, Since(g, mark));
+        Check("...the other two count as handed out", e.NpcTook(table.ById(8)) && e.NpcTook(table.ById(9)));
+        e.Logoff();
+        e.Command("quest rat task");
+        t = Run(e, t + 16, 1300);
+        e.Command("here");
+        t = Run(e, t + 16, 1300);
+        Check("(the same quest, at its talk and on hold)", e.Quest.Id == 7 && e.QuestStepIndex == 0 && !e.QuestFollowed);
+        mark = g.Chat.Count;
+        e.ChatLine(HalSays);
+        Check("on hold at the talk: the quest you picked is the one, not the plainest", e.Quest.Id == 7 && e.QuestFollowed && e.QuestStepIndex == 1 && !SaidSince(g, mark, "gave you a quest"), Since(g, mark));
+        e.Command("quest clear");
+        e.Logoff();
+        t = Run(e, t + 16, 1300);
+
+        // the line that ends the quest you follow begins the next one
+        e.Command("quest ned: first errand");
+        e.Command("quest next");
+        e.Command("quest next");
+        t = Run(e, t + 16, 1300);
+        Check("(you follow Ned's first errand, at its last step: back to Ned)", e.Quest.Id == 18 && e.QuestStepIndex == 2);
+        mark = g.Chat.Count;
+        e.ChatLine("Ned tells you, \"Well done. Now for the second.\"\n");
+        Check("the words that end the quest you follow are the ones his next quest begins with: the one ends, the next starts", e.Quest != null && e.Quest.Id == 19 && e.QuestStepIndex == 1
+            && g.Chat[mark] == "[WP] That was the last step of Ned: first errand." && g.Chat[mark + 1] == "[WP] Ned gave you a quest." + TakeHint, Since(g, mark));
+        e.Command("quest clear");
+        e.Logoff();
+        t = Run(e, t + 16, 1300);
+        // ...but a quest you follow that goes on with those words keeps the line to itself
+        e.Command("quest ned: both errands");
+        e.Command("quest next");
+        e.Command("quest next");
+        t = Run(e, t + 16, 1300);
+        mark = g.Chat.Count;
+        e.ChatLine("Ned tells you, \"Well done. Now for the second.\"\n");
+        Check("the same words in the middle of a longer quest you follow: it goes on, and his other quest that begins with them doesn't start over it", e.Quest.Id == 29 && e.QuestStepIndex == 3
+            && g.Chat.Count == mark + 1 && g.Chat[mark].StartsWith("[WP] Step 4 of 5: Use Crate 2.", StringComparison.Ordinal), Since(g, mark));
+        Check("...that one counts as handed out", e.NpcTook(table.ById(19)));
+        e.Command("quest clear");
+        e.Logoff();
+        t = Run(e, t + 16, 1300);
+
+        // a quest that no talk hands out, and somebody hands you another
+        e.Command("quest fang for cy");
+        t = Run(e, t + 16, 1300);
+        mark = g.Chat.Count;
+        e.ChatLine("Bo tells you, \"Morning.\"\n");
+        Check("you follow a quest that begins with something to get, and Bo hands his out: it starts", e.Quest.Id == 2
+            && g.Chat[mark] == "[WP] Bo gave you a quest. You were on <Tell:IIDString:" + Engine.LinkId + ":R31.0>Fang for Cy</Tell>, step 1 of 2: click it to go back." + TakeHint, Since(g, mark));
+        e.Command("quest clear");
+        e.Logoff();
+        t = Run(e, t + 16, 1300);
+
+        // a quest of another NPC's, past its own talk: Hal's words are news
+        e.Command("quest wolf task");
+        e.Command("quest next");
+        t = Run(e, t + 16, 1300);
+        mark = g.Chat.Count;
+        e.ChatLine(HalSays);
+        Check("on Ann's task, past her talk, and Hal hands his out: it starts", e.Quest.Id == 7 && g.Chat[mark].StartsWith("[WP] Hal gave you a quest. It is the plainest of 3", StringComparison.Ordinal)
+            && g.Chat[mark].IndexOf("You were on <Tell:IIDString:" + Engine.LinkId + ":R1.1>Wolf task (Ann)</Tell>, step 2 of 3: click it to go back." + TakeHint, StringComparison.Ordinal) > 0, Since(g, mark));
+        e.Command("quest clear");
+        e.Logoff();
+        t = Run(e, t + 16, 1300);
+        // on hold, past its talk
+        e.Command("quest rat task");
+        e.Command("quest next");
+        e.Command("here");
+        t = Run(e, t + 16, 1300);
+        mark = g.Chat.Count;
+        e.ChatLine(HalSays);
+        Check("a quest on hold, past its talk, and its NPC says the opening words: you are not following it, so what he hands out starts", e.Quest.Id == 9 && e.QuestFollowed
+            && g.Chat[mark].StartsWith("[WP] Hal gave you a quest. It is the plainest of 2 on record that begin with this talk (/wp quest hal finds the others). You were on <Tell:IIDString:" + Engine.LinkId + ":R7.1>Rat task (Hal)</Tell>, step 2 of 3", StringComparison.Ordinal),
+            Since(g, mark));
+        e.Command("quest clear");
+        e.Logoff();
+        t = Run(e, t + 16, 1300);
+        Check("nothing was sent to the server", g.Typed.Count == 0);
+
+        // ---- your quest list says a quest is under way or waiting: it can't be had, so its words start nothing
+        Feed(e, QLine("wolfkillcount", 1, utcNow - 5, "Wolf Kill Task", 5, 0), QLine("notewait", 1, utcNow - 5, "Note wait", -1, 3600));
+        t = Run(e, t + 16, Engine.TrackQuietMs + 1300);
+        mark = g.Chat.Count;
+        e.ChatLine(AnnSays);
+        Check("Ann's task is under way by your quest list: no ! over her, and her words start nothing", e.Quest == null && g.Chat.Count == mark && NpcAt(d.Last, TakeAnn) == ""
+            && Opens(e).IndexOf("Ann", StringComparison.Ordinal) < 0, Opens(e));
+        e.ChatLine("Fay tells you, \"Take this note to Gus for me.\"\n");
+        Check("the note for Gus is on its timer: Fay's words hand out her other quest alone, and that one is done with the talk", e.Quest == null && g.Chat.Count == mark
+            && e.NpcTook(table.ById(5)) && !e.NpcTook(table.ById(6)), Since(g, mark));
+
+        // ---- switched off: the way it comes since 1.15 (QuestOfferTests has the rest of it)
+        mark = g.Chat.Count;
+        e.Command("status");
+        Check("status says that quests start by themselves", SaidSince(g, mark, " waiting for you (?). A quest one of them hands you starts by itself (/wp autostart off)."), Since(g, mark));
+        mark = g.Chat.Count;
+        e.Command("autostart off");
+        Check("/wp autostart off", Said(g, mark) == "[WP] A quest that an NPC with a ! hands you is shown in chat with what it pays: click its name to start it.\n" && !e.Settings.AutoStart && e.SettingsDirty,
+            Said(g, mark));
+        t = Run(e, t + 16, 1300);
+        mark = g.Chat.Count;
+        e.ChatLine("Bo tells you, \"Morning.\"\n");
+        t = Run(e, t + 16, 300);
+        Check("off: Bo's quest doesn't start; it is shown, its name a link that starts it (the hint is the other way round now); his ! goes all the same", e.Quest == null && g.Chat.Count == mark + 1
+            && g.Chat[mark] == "[WP] Bo gave you a quest: <Tell:IIDString:" + Engine.LinkId + ":R2.1>Letter for Cy</Tell>. Reward: a title. Step 2 of 2: Give Letter to Cy. Click the name to start it." + OfferHint
+            && e.NpcTook(table.ById(2)) && NpcAt(d.Last, TakeBo) == "", Since(g, mark));
+        List<QuestHit> listed = e.QuestResults;
+        mark = g.Chat.Count;
+        e.ChatLine(IdaSays);
+        Check("...a talk that leads to several quests has them listed, as ever", e.Quest == null && g.Chat.Count == mark + 3
+            && g.Chat[mark] == "[WP] That talk with Ida begins 2 quests on record. Click one, or /wp quest 1:" && !ReferenceEquals(e.QuestResults, listed) && e.QuestResults.Count == 2
+            && e.NpcTook(table.ById(10)), Since(g, mark));
+        e.Command("quest cellar chest");
+        t = Run(e, t + 16, 1300);
+        mark = g.Chat.Count;
+        e.ChatLine("Lia tells you, \"You made it down here. Good.\"\n");
+        Check("...and the quest you follow goes on from its talk, as ever: that is no start", e.Quest.Id == 16 && e.QuestStepIndex == 2 && g.Chat.Count == mark + 1
+            && g.Chat[mark].StartsWith("[WP] Step 3 of 3: Open Chest.", StringComparison.Ordinal), Since(g, mark));
+        e.Command("quest clear");
+        mark = g.Chat.Count;
+        e.Command("status");
+        Check("status says so", SaidSince(g, mark, " waiting for you (?). A quest one of them hands you is shown in chat with a link that starts it (/wp autostart on starts it for you)."), Since(g, mark));
+        Settings on = new Settings(), s2 = new Settings();
+        on.AutoStart = true;
+        s2.FromLines(on.ToLines());
+        Check("the switch is off as it comes, and kept in the settings file under a key of its own", !new Settings().AutoStart && Array.IndexOf(new Settings().ToLines(), "AutoStartQuests=false") > 0
+            && s2.AutoStart && Array.IndexOf(on.ToLines(), "AutoStartQuests=true") > 0 && Array.IndexOf(e.Settings.ToLines(), "AutoStartQuests=false") > 0);
+        s2.Reset();
+        Check("...Reset puts it off", !s2.AutoStart);
+        Settings s3 = new Settings();
+        s3.FromLines(new string[] { "AutoStart=true" });
+        Check("...the line 1.14 wrote into every settings file (on, the way it came) is not read: nobody chose that", !s3.AutoStart
+            && Array.TrueForAll(s3.ToLines(), delegate(string l) { return !l.StartsWith("AutoStart=", StringComparison.Ordinal); }));
+        Settings s4 = new Settings(), s5 = new Settings(), s6 = new Settings();
+        s4.AutoStart = true;
+        s4.FromLines(new string[] { "Npcs=false" });
+        s5.FromLines(new string[] { "AutoStartQuests=true" });
+        s6.AutoStart = true;
+        s6.FromLines(new string[] { "AutoStartQuests=false" });
+        Check("...it is a switch of its own: the icons' switch in a file leaves it alone, and it leaves the icons' alone", !s4.Npcs && s4.AutoStart && s5.Npcs && s5.AutoStart
+            && s6.Npcs && !s6.AutoStart);
+        mark = g.Chat.Count;
+        e.Command("autostart on");
+        Check("/wp autostart on", Said(g, mark) == "[WP] A quest that an NPC with a ! hands you starts by itself: the marker goes to its next step.\n" && e.Settings.AutoStart, Said(g, mark));
+        mark = g.Chat.Count;
+        e.Command("autostart");
+        Check("/wp autostart with nothing after it is a search like any other", !SaidSince(g, mark, "A quest that an NPC") && e.Settings.AutoStart, Since(g, mark));
+        e.Command("clear");
+        mark = g.Chat.Count;
+        e.ChatLine("Twin tells you, \"Answer me this, traveler.\"\n");
+        Check("on again: the next one starts", e.Quest != null && e.Quest.Id == 17 && g.Chat[mark].StartsWith("[WP] Twin gave you a quest.", StringComparison.Ordinal), Since(g, mark));
+        e.Command("quest clear");
+
+        // ---- no icons, no hand-over
+        e.Logoff();
+        e.Command("npcs off");
+        t = Run(e, t + 16, 1300);
+        mark = g.Chat.Count;
+        e.ChatLine("Dot points at the old well and sighs.\n");
+        Check("/wp npcs off: no ! anywhere, and nothing an NPC says is taken for a hand-over", e.Quest == null && g.Chat.Count == mark && Opens(e) == "" && !e.NpcTook(table.ById(3)), Opens(e));
+        mark = g.Chat.Count;
+        e.Command("status");
+        Check("status says so", SaidSince(g, mark, "[WP] NPCs around you: no icons, and a quest one of them hands you is neither shown nor started (/wp npcs on)."), Since(g, mark));
+        e.Command("npcs on");
+        t = Run(e, t + 16, 1300);
+        g.NpcLookFails = true;
+        t = Run(e, t + 16, 3600);
+        mark = g.Chat.Count;
+        e.ChatLine("Dot points at the old well and sighs.\n");
+        Check("the game won't say which NPCs it shows: the same", e.Quest == null && g.Chat.Count == mark && Opens(e) == "" && e.NpcError.Length > 0, Opens(e));
+        g.NpcLookFails = false;
+        e.Command("npcs on");
+        t = Run(e, t + 16, 1300);
+        e.ChatLine("Dot points at the old well and sighs.\n");
+        Check("(icons again: Dot's quest starts)", e.Quest != null && e.Quest.Id == 3);
+        e.Command("quest clear");
+
+        // ---- out of sight
+        e.Logoff();
+        g.NpcGone(105);
+        t = Run(e, t + 16, 1300);
+        mark = g.Chat.Count;
+        e.ChatLine("Dot points at the old well and sighs.\n");
+        Check("an NPC the game doesn't show: its words start nothing", e.Quest == null && g.Chat.Count == mark);
+        g.Npc(105, "Dot", TakeDot.Offset(30, 0, 0));
+        t = Run(e, t + 16, 1300);
+        e.ChatLine("Dot points at the old well and sighs.\n");
+        Check("...nor those of somebody of that name who stands elsewhere", e.Quest == null && g.Chat.Count == mark);
+        g.Npc(105, "Dot", TakeDot);
+        t = Run(e, t + 16, 1300);
+        mark = g.Chat.Count;
+        e.Command("help");
+        Check("help has the switch", SaidSince(g, mark, "|pin|snap|npcs|autostart on|off"), Since(g, mark));
+        Check("nothing was sent to the server", g.Typed.Count == 0);
+    }
+
+    // ============================================================================================
+    // 1.15: as it comes, a quest that an NPC hands you is not started. It is shown in chat: who gave it, what
+    // it is called (a link that starts it at the step after the talk), the level it asks for, what it pays
+    // with the experience in figures for your level, how soon it can be done again, and the step it goes on
+    // with. /wp autostart on brings 1.14's way back (the checks above).
+
+    static void QuestOfferTests()
+    {
+        section = "quest: handed out by an NPC, shown with a link (1.15)";
+        XpWordsTests();
+        Engine.UtcSource realClock = Engine.UtcClock;
+        Engine.UtcClock = delegate { return utcNow; };
+        try
+        {
+            QuestOfferBody();
+            QuestOfferPayBody();
+        }
+        finally { Engine.UtcClock = realClock; }
+    }
+
+    /// <summary>A reward's experience in figures, and the rest of the reward (LevelMath.XpWords).</summary>
+    static void XpWordsTests()
+    {
+        section = "quest: what a reward pays in experience (1.15)";
+        string rest;
+        Check("plain experience: the figure, and nothing else left", LevelMath.XpWords("5,000 xp", 126, 0, out rest) == "5,000" && rest == "");
+        Check("...with more in the reward: that is the rest, in the table's own words and order",
+            LevelMath.XpWords("22,500,000 xp; a title; Polar Ursuin Pounder Plaque", 60, 0, out rest) == "22,500,000" && rest == "a title; Polar Ursuin Pounder Plaque", rest);
+        Check("...wherever in the reward the experience stands", LevelMath.XpWords("a title; 300,000 xp; Nymph Maniac Plaque", 60, 0, out rest) == "300,000"
+            && rest == "a title; Nymph Maniac Plaque", rest);
+        string share = "25% of a level in xp (at most 164,500,000); 5,000 luminance";
+        Check("a share of a level: what that comes to at your level, then the share and its cap", LevelMath.XpWords(share, 126, 0, out rest)
+            == "41,532,022 at level 126 (25% of a level, at most 164,500,000)" && rest == "5,000 luminance", LevelMath.XpWords(share, 126, 0, out rest) + " | " + rest);
+        Check("...at a level where the share is more than the cap: the cap", LevelMath.XpWords(share, 275, 0, out rest) == "164,500,000 at level 275 (25% of a level, at most 164,500,000)",
+            LevelMath.XpWords(share, 275, 0, out rest));
+        Check("...at level 1: 251 points", LevelMath.XpWords(share, 1, 0, out rest) == "251 at level 1 (25% of a level, at most 164,500,000)", LevelMath.XpWords(share, 1, 0, out rest));
+        Check("...with your level not known: the share stays a share", LevelMath.XpWords(share, 0, 0, out rest) == "25% of a level, at most 164,500,000" && rest == "5,000 luminance"
+            && LevelMath.XpWords(share, -3, 0, out rest) == "25% of a level, at most 164,500,000", LevelMath.XpWords(share, 0, 0, out rest));
+        Check("a share with no cap", LevelMath.XpWords("0.5% of a level in xp", 126, 0, out rest) == "830,640 at level 126 (0.5% of a level)" && rest == ""
+            && LevelMath.XpWords("0.5% of a level in xp", 0, 0, out rest) == "0.5% of a level", LevelMath.XpWords("0.5% of a level in xp", 126, 0, out rest));
+        string both = "690,000 xp; 100% of a level in xp (at most 242,219,600); a title";
+        Check("experience twice in one reward: both, joined by \"and\"", LevelMath.XpWords(both, 126, 0, out rest)
+            == "690,000 and 166,128,087 at level 126 (100% of a level, at most 242,219,600)" && rest == "a title", LevelMath.XpWords(both, 126, 0, out rest));
+        Check("\"up to\" stays; \"skill xp\" is no figure, and stays with the rest", LevelMath.XpWords("up to 5,000 xp; skill xp", 126, 0, out rest) == "up to 5,000" && rest == "skill xp", rest);
+        Check("no experience that is a number: nothing, and the reward is all rest", LevelMath.XpWords("a title", 126, 0, out rest) == "" && rest == "a title"
+            && LevelMath.XpWords("skill xp", 126, 0, out rest) == "" && rest == "skill xp" && LevelMath.XpWords("1,000 luminance", 126, 0, out rest) == "" && rest == "1,000 luminance");
+        Check("no reward: nothing", LevelMath.XpWords("", 126, 0, out rest) == "" && rest == "" && LevelMath.XpWords(null, 126, 0, out rest) == "" && rest == "");
+        Check("spaces and empty parts don't matter", LevelMath.XpWords(" 5,000 xp ;; a title ; ", 126, 0, out rest) == "5,000" && rest == "a title", rest);
+        // a bonus on all quest experience (/wp xp bonus): counted into every figure, and said
+        Check("a bonus of 12%: on top of the share after its cap, the server's way", LevelMath.XpWords(share, 126, 12, out rest)
+            == "46,515,865 at level 126 (25% of a level, at most 164,500,000), +12% counted" && LevelMath.XpWords(share, 275, 12, out rest)
+            == "184,240,000 at level 275 (25% of a level, at most 164,500,000), +12% counted", LevelMath.XpWords(share, 126, 12, out rest));
+        Check("...on plain experience and on \"up to\" too", LevelMath.XpWords("5,000 xp", 126, 12, out rest) == "5,600, +12% counted"
+            && LevelMath.XpWords("up to 5,000 xp; skill xp", 126, 12, out rest) == "up to 5,600, +12% counted" && rest == "skill xp"
+            && LevelMath.XpWords(both, 126, 12, out rest) == "772,800 and 186,063,457 at level 126 (100% of a level, at most 242,219,600), +12% counted", LevelMath.XpWords(both, 126, 12, out rest));
+        Check("...said once, after the last figure, and only where a figure was worked out", LevelMath.XpWords(share, 0, 12, out rest) == "25% of a level, at most 164,500,000"
+            && LevelMath.XpWords(both, 0, 12, out rest) == "772,800 and 100% of a level, at most 242,219,600, +12% counted", LevelMath.XpWords(both, 0, 12, out rest));
+        Check("...a bonus of nothing, or less, is none", LevelMath.XpWords("5,000 xp", 126, 0, out rest) == "5,000" && LevelMath.XpWords("5,000 xp", 126, -5, out rest) == "5,000"
+            && LevelMath.XpWords(share, 126, -5, out rest) == "41,532,022 at level 126 (25% of a level, at most 164,500,000)");
+        // what is no figure stays in the rest, untouched
+        bool left = true;
+        foreach (string odd in new string[] { "x% of a level in xp", "0% of a level in xp", "-5% of a level in xp", "25% of a level in xp (at most lots)", "% of a level in xp", "-5 xp", "up to xp",
+            "5.5 xp", "xp", "1,000 xpx", "five xp", "up to lots xp" })
+            if (LevelMath.XpWords(odd, 126, 0, out rest) != "" || rest != odd) { left = false; Console.WriteLine("      taken for experience: " + odd + " -> " + rest); }
+        Check("words that only look like experience are left with the rest", left);
+        Check("the figure is the one the picks of experience go by", LevelMath.XpWords("30% of a level in xp (at most 60,000,000)", 126, 7, out rest)
+            == XpRules.At(new XpBranch { Share = 0.3, Most = 60000000 }, 126, 7).ToString("N0", CultureInfo.InvariantCulture) + " at level 126 (30% of a level, at most 60,000,000), +7% counted");
+    }
+
+    static void QuestOfferBody()
+    {
+        section = "quest: handed out by an NPC, shown with a link (1.15)";
+        FakeGame g; FakeDrawer d; int t, mark;
+        QuestTable table;
+        Engine e = OfferEngine(out g, out d, out t, out table);
+        string link = "<Tell:IIDString:" + Engine.LinkId + ":";
+        Check("(as it comes: nothing starts by itself, and every one of these quests can be had)", !e.Settings.AutoStart && Opens(e) == AllOpen);
+
+        // ---- one NPC, one quest
+        t = JustLooked(e, g, t);
+        int looks = g.NpcLooks;
+        mark = g.Chat.Count;
+        Check("the game's line stays the game's", !e.ChatLine(AnnSays));
+        Check("Ann says what she says as she hands her task out: nothing starts, nothing is marked", e.Quest == null && !e.HasTarget && !e.QuestFollowed);
+        Check("chat says who gave it, what it is called (a link), what it pays, how soon it can be done again, the step it goes on with, and the first time how to have such quests start by themselves",
+            g.Chat.Count == mark + 1 && g.Chat[mark] == "[WP] Ann gave you a quest: " + link + "R1.1>Wolf task (Ann)</Tell>. XP: 5,000. Again after 20 hours. Step 2 of 3: Kill 5 Gray Wolf. Click the name to start it." + OfferHint,
+            Since(g, mark));
+        Check("it is yours all the same: not one of the quests that can be had any more, at once", e.NpcTook(table.ById(1)) && Opens(e) == AllOpen.Substring(6), Opens(e));
+        t = Run(e, t + 16, 300);
+        Check("...and her ! goes at the next pass, not a second later", NpcAt(d.Last, TakeAnn) == "" && NpcAt(d.Last, TakeHal) == "bang" && g.NpcLooks == looks + 1, NpcKeysOf(d.Last) + " " + (g.NpcLooks - looks));
+        mark = g.Chat.Count;
+        e.ChatLine(AnnSays);
+        Check("she says it again: nothing more", g.Chat.Count == mark && e.Quest == null);
+        mark = g.Chat.Count;
+        e.Click("R1.1");
+        Check("a click on the name: the quest starts at the step after the talk, like one picked by hand", e.Quest != null && e.Quest.Id == 1 && e.QuestStepIndex == 1 && e.QuestFollowed
+            && e.HasTarget && e.Target.Name == "Gray Wolf" && g.Chat.Count == mark + 5 && g.Chat[mark] == "[WP] Quest: Wolf task (Ann). Reward: 5,000 xp. Again after 20 hours."
+            && g.Chat[mark + 1] == "[WP] 1. Talk to Ann to start" && g.Chat[mark + 3] == "[WP] 3. Go back to Ann"
+            && g.Chat[mark + 4].StartsWith("[WP] Step 2 of 3: Kill 5 Gray Wolf. Around ", StringComparison.Ordinal), Since(g, mark));
+        Check("nothing was sent to the server", g.Typed.Count == 0);
+
+        // ---- another one while you follow that: it is shown, and the quest you follow stays
+        mark = g.Chat.Count;
+        e.ChatLine("Bo tells you, \"Morning.\"\n");
+        Check("Bo hands his out while you follow Ann's: his is shown (no hint a second time, no way back to offer), and yours stays where it is", e.Quest.Id == 1 && e.QuestStepIndex == 1
+            && e.QuestFollowed && e.Target.Name == "Gray Wolf" && g.Chat.Count == mark + 1
+            && g.Chat[mark] == "[WP] Bo gave you a quest: " + link + "R2.1>Letter for Cy</Tell>. Reward: a title. Step 2 of 2: Give Letter to Cy. Click the name to start it.", Since(g, mark));
+        Check("...the list in the window is left alone", e.QuestResults.Count == 0);
+        e.Click("R2.1");
+        Check("a click on it: Bo's letter takes over", e.Quest.Id == 2 && e.QuestStepIndex == 1 && e.QuestFollowed);
+        e.Command("quest clear");
+
+        // ---- the talk is all there is; one talk, two quests on record
+        mark = g.Chat.Count;
+        e.ChatLine("Eli bows low and blesses you.\n");
+        t = Run(e, t + 16, 300);
+        Check("a quest that the talk is all of: nothing to start, so nothing is said; its ! goes", e.Quest == null && g.Chat.Count == mark && e.NpcTook(table.ById(4)) && NpcAt(d.Last, TakeEli) == "",
+            Since(g, mark));
+        e.ChatLine("Fay tells you, \"Take this note to Gus for me.\"\n");
+        Check("one that the talk is all of and one that goes on: the one that goes on is shown, alone (again after an hour)", e.Quest == null && g.Chat.Count == mark + 1
+            && g.Chat[mark] == "[WP] Fay gave you a quest: " + link + "R6.1>Note for Gus</Tell>. Reward: a title. Again after 60 minutes. Step 2 of 2: Give Note to Gus. Click the name to start it."
+            && e.NpcTook(table.ById(5)) && e.NpcTook(table.ById(6)), Since(g, mark));
+
+        // ---- three quests that go on the same way; two ways on
+        mark = g.Chat.Count;
+        e.ChatLine(HalSays);
+        Check("three quests go on from Hal's words with the same step: the plainest is the one shown, and chat says there are more after what the line is for", e.Quest == null
+            && g.Chat.Count == mark + 1 && g.Chat[mark] == "[WP] Hal gave you a quest: " + link + "R7.1>Rat task (Hal)</Tell>. XP: 1,000. Again after 20 hours. Step 2 of 3: Kill 3 Cellar Rat. "
+                + "Click the name to start it. It is the plainest of 3 on record that begin with this talk (/wp quest hal finds the others)."
+            && e.NpcTook(table.ById(7)) && e.NpcTook(table.ById(8)) && e.NpcTook(table.ById(9)), Since(g, mark));
+        mark = g.Chat.Count;
+        e.ChatLine(IdaSays);
+        Check("two ways on from Ida's words: listed to pick from, as with the switch on", e.Quest == null && g.Chat.Count == mark + 3
+            && g.Chat[mark] == "[WP] That talk with Ida begins 2 quests on record. Click one, or /wp quest 1:" && g.Chat[mark + 1] == "[WP] 1. " + link + "Q11>Hide for Ida</Tell> (2 steps: 500 xp)"
+            && g.Chat[mark + 2] == "[WP] 2. " + link + "Q10>Herb for Ida</Tell> (3 steps: a title)" && e.QuestResults.Count == 2 && e.QuestResults[0].Step == 1, Since(g, mark));
+        e.Command("quest 2");
+        Check("...one picked from the list starts at the step after the talk", e.Quest.Id == 10 && e.QuestStepIndex == 1);
+        e.Command("quest clear");
+        Check("nothing was sent to the server", g.Typed.Count == 0);
+
+        // ---- the hint: once for a character
+        mark = g.Chat.Count;
+        e.ChatLine("Twin tells you, \"Answer me this, traveler.\"\n");
+        Check("(no hint again for this character)", g.Chat.Count == mark + 1
+            && g.Chat[mark] == "[WP] Twin gave you a quest: " + link + "R17.1>Twin: a riddle</Tell>. Reward: a title. Step 2 of 2: Use Riddle Stone. Click the name to start it.", Since(g, mark));
+        e.Logoff();
+        t = Run(e, t + 16, 1300);
+        mark = g.Chat.Count;
+        e.ChatLine("Twin tells you, \"Answer me this, traveler.\"\n");
+        Check("the next character is told the hint once as well", g.Chat.Count == mark + 1
+            && g.Chat[mark] == "[WP] Twin gave you a quest: " + link + "R17.1>Twin: a riddle</Tell>. Reward: a title. Step 2 of 2: Use Riddle Stone. Click the name to start it." + OfferHint, Since(g, mark));
+        mark = g.Chat.Count;
+        e.Settings.AutoStart = true;
+        e.ChatLine("Crier tells you, \"Hear ye, hear ye! News from the capital.\"\n");
+        Check("...whichever way the switch stands: told one hint, not told the other", e.Quest != null && e.Quest.Id == 30 && g.Chat[mark] == "[WP] Crier gave you a quest.", Since(g, mark));
+        e.Settings.AutoStart = false;
+        e.Command("quest clear");
+        e.Logoff();
+        t = Run(e, t + 16, 1300);
+
+        // ---- the quest you follow: its own talk moves it on, whatever the switch says. That is no start.
+        e.Command("quest wolf task");
+        t = Run(e, t + 16, 1300);
+        mark = g.Chat.Count;
+        e.ChatLine(AnnSays);
+        Check("you follow Ann's task and stand at its first step: her words tick that step off, as ever, and nothing is shown", e.Quest.Id == 1 && e.QuestStepIndex == 1
+            && g.Chat.Count == mark + 1 && g.Chat[mark].StartsWith("[WP] Step 2 of 3: Kill 5 Gray Wolf.", StringComparison.Ordinal) && e.NpcTook(table.ById(1)), Since(g, mark));
+        e.Command("quest clear");
+        e.Command("quest cellar chest");
+        t = Run(e, t + 16, 1300);
+        Check("(Lia's quest begins with a way down; you are at its first step)", e.Quest.Id == 16 && e.QuestStepIndex == 0 && e.QuestFollowed);
+        mark = g.Chat.Count;
+        e.ChatLine("Lia tells you, \"You made it down here. Good.\"\n");
+        Check("the quest you follow, and its talk comes before you ticked the way there off: it goes on from the talk, as with the switch on", e.Quest.Id == 16 && e.QuestStepIndex == 2
+            && e.QuestFollowed && g.Chat.Count == mark + 1 && g.Chat[mark].StartsWith("[WP] Step 3 of 3: Open Chest.", StringComparison.Ordinal), Since(g, mark));
+        e.Command("quest clear");
+        e.Logoff();
+        t = Run(e, t + 16, 1300);
+
+        // ---- on hold: it is not brought back; it is shown like any other
+        e.Command("quest cellar chest");
+        e.Command("here");
+        t = Run(e, t + 16, 1300);
+        Check("(the quest on hold: you marked something of your own)", e.Quest.Id == 16 && !e.QuestFollowed && e.HasTarget && e.Target.Name == "Here");
+        mark = g.Chat.Count;
+        e.ChatLine("Lia tells you, \"You made it down here. Good.\"\n");
+        Check("a quest on hold whose talk happens: your own mark stays, the quest stays on hold, and it is shown with the step to go on with", e.Quest.Id == 16 && !e.QuestFollowed
+            && e.QuestStepIndex == 0 && e.Target.Name == "Here" && g.Chat.Count == mark + 1
+            && g.Chat[mark] == "[WP] Lia gave you a quest: " + link + "R16.2>Lia: the cellar chest</Tell>. Reward: a title. Step 3 of 3: Open Chest. Click the name to start it." + OfferHint, Since(g, mark));
+        e.Click("R16.2");
+        Check("...a click on it: followed again, from the step after the talk", e.Quest.Id == 16 && e.QuestFollowed && e.QuestStepIndex == 2 && e.Target.Name == "Chest");
+        e.Command("quest clear");
+        e.Logoff();
+        t = Run(e, t + 16, 1300);
+        e.Command("quest eli");
+        e.Command("here");
+        t = Run(e, t + 16, 1300);
+        mark = g.Chat.Count;
+        e.ChatLine("Eli bows low and blesses you.\n");
+        Check("on hold, and the talk was all that was left of it: nothing to go on with, so nothing is said and nothing moves", e.Quest != null && e.Quest.Id == 4 && !e.QuestFollowed
+            && e.HasTarget && e.Target.Name == "Here" && g.Chat.Count == mark && e.NpcTook(table.ById(4)), Since(g, mark));
+        e.Command("quest clear");
+        e.Command("clear");
+        e.Logoff();
+        t = Run(e, t + 16, 1300);
+        e.Command("quest hal: a rat's tail");
+        e.Command("here");
+        t = Run(e, t + 16, 1300);
+        Check("(one of Hal's three picked, at its talk and on hold: not the plainest of them)", e.Quest.Id == 9 && e.QuestStepIndex == 0 && !e.QuestFollowed);
+        mark = g.Chat.Count;
+        e.ChatLine(HalSays);
+        Check("on hold at the talk: the quest you picked is the one shown, not the plainest", e.Quest.Id == 9 && !e.QuestFollowed && e.QuestStepIndex == 0 && g.Chat.Count == mark + 1
+            && g.Chat[mark] == "[WP] Hal gave you a quest: " + link + "R9.1>Hal: a rat's tail</Tell>. Reward: a title. Again after 20 hours. Step 2 of 3: Kill 3 Cellar Rat. Click the name to start it." + OfferHint,
+            Since(g, mark));
+        e.Command("quest clear");
+        e.Command("clear");
+        e.Logoff();
+        t = Run(e, t + 16, 1300);
+
+        // ---- past the talk by hand since the last look; the opening words said again
+        t = JustLooked(e, g, t);
+        e.Command("quest cellar chest");
+        e.Command("quest next");
+        e.Command("quest next");
+        mark = g.Chat.Count;
+        e.ChatLine("Lia tells you, \"You made it down here. Good.\"\n");
+        Check("stepped past Lia's talk by hand, and then her words: the quest stays where you put it, nothing is shown", e.Quest.Id == 16 && e.QuestStepIndex == 2 && g.Chat.Count == mark, Since(g, mark));
+        e.Command("quest clear");
+        e.Logoff();
+        t = Run(e, t + 16, 1300);
+        e.Command("quest rat task");
+        e.Command("quest next");
+        t = Run(e, t + 16, 1300);
+        mark = g.Chat.Count;
+        e.ChatLine(HalSays);
+        Check("Hal says his opening words while you follow a quest that began with them: he is saying them again, nothing is shown", e.Quest.Id == 7 && e.QuestStepIndex == 1
+            && g.Chat.Count == mark && e.NpcTook(table.ById(8)) && e.NpcTook(table.ById(9)), Since(g, mark));
+        e.Logoff();
+        e.Command("quest rat task");
+        e.Command("quest next");
+        e.Command("here");
+        t = Run(e, t + 16, 1300);
+        mark = g.Chat.Count;
+        e.ChatLine(HalSays);
+        Check("the same quest on hold, past its talk: you are not following it, so what he hands out is news and is shown; the quest on hold stays, and there is no way back to offer",
+            e.Quest.Id == 7 && !e.QuestFollowed && e.QuestStepIndex == 1 && g.Chat.Count == mark + 1
+            && g.Chat[mark] == "[WP] Hal gave you a quest: " + link + "R9.1>Hal: a rat's tail</Tell>. Reward: a title. Again after 20 hours. Step 2 of 3: Kill 3 Cellar Rat. Click the name to start it."
+                + " It is the plainest of 2 on record that begin with this talk (/wp quest hal finds the others)." + OfferHint, Since(g, mark));
+        e.Command("quest clear");
+        e.Command("clear");
+        e.Logoff();
+        t = Run(e, t + 16, 1300);
+
+        // ---- the line that ends the quest you follow begins the next one
+        e.Command("quest ned: first errand");
+        e.Command("quest next");
+        e.Command("quest next");
+        t = Run(e, t + 16, 1300);
+        mark = g.Chat.Count;
+        e.ChatLine("Ned tells you, \"Well done. Now for the second.\"\n");
+        Check("the words that end the quest you follow are the ones his next quest begins with: the one ends, the next is shown", e.Quest == null && g.Chat.Count == mark + 2
+            && g.Chat[mark] == "[WP] That was the last step of Ned: first errand."
+            && g.Chat[mark + 1] == "[WP] Ned gave you a quest: " + link + "R19.1>Ned: second errand</Tell>. Reward: a title. Step 2 of 2: Use Crate 2. Click the name to start it." + OfferHint, Since(g, mark));
+        e.Logoff();
+        t = Run(e, t + 16, 1300);
+        e.Command("quest ned: both errands");
+        e.Command("quest next");
+        e.Command("quest next");
+        t = Run(e, t + 16, 1300);
+        mark = g.Chat.Count;
+        e.ChatLine("Ned tells you, \"Well done. Now for the second.\"\n");
+        Check("the same words in the middle of a longer quest you follow: it goes on, and his other quest that begins with them isn't shown over it", e.Quest.Id == 29 && e.QuestStepIndex == 3
+            && g.Chat.Count == mark + 1 && g.Chat[mark].StartsWith("[WP] Step 4 of 5: Use Crate 2.", StringComparison.Ordinal) && e.NpcTook(table.ById(19)), Since(g, mark));
+        e.Command("quest clear");
+        e.Logoff();
+        t = Run(e, t + 16, 1300);
+
+        // ---- two NPCs of one name; no icons
+        g.Me = TakeGuardS.Offset(0, 3, 0);
+        t = Run(e, t + 16, 1300);
+        mark = g.Chat.Count;
+        e.ChatLine("Guard tells you, \"Halt.\"\n");
+        Check("two guards in sight, each with a quest of his own: the one you stand next to is the one whose quest is shown", e.Quest == null && g.Chat.Count == mark + 1
+            && g.Chat[mark] == "[WP] Guard gave you a quest: " + link + "R14.1>Guard: the south gate</Tell>. Reward: a title. Step 2 of 2: Use South Gate. Click the name to start it." + OfferHint
+            && e.NpcTook(table.ById(14)) && !e.NpcTook(table.ById(13)), Since(g, mark));
+        g.Me = Bea.Offset(0, -6, 0);
+        e.Logoff();
+        e.Command("npcs off");
+        t = Run(e, t + 16, 1300);
+        mark = g.Chat.Count;
+        e.ChatLine(AnnSays);
+        Check("/wp npcs off: no ! anywhere, and nothing an NPC says is shown as a quest", e.Quest == null && g.Chat.Count == mark && Opens(e) == "" && !e.NpcTook(table.ById(1)), Since(g, mark));
+        e.Command("npcs on");
+        Check("nothing was sent to the server", g.Typed.Count == 0);
+    }
+
+    /// <summary>What a quest pays, in the line that shows it: your level, a bonus, a level that isn't known.</summary>
+    static void QuestOfferPayBody()
+    {
+        section = "quest: handed out by an NPC, what it pays (1.15)";
+        FakeGame g; FakeDrawer d;
+        Engine e = RouteEngine(MiniWorld(null), out g, out d);
+        StringBuilder b = new StringBuilder("# what a quest pays | test stamp\n");
+        b.Append("O\t1\tAnn\n").Append(Spot(TakeAnn, true, 1));
+        b.Append("O\t2\tBo\n").Append(Spot(TakeBo, true, 1));
+        b.Append("O\t3\tCy\n").Append(Spot(TakeCy, true, 1));
+        b.Append("O\t4\tDot\n").Append(Spot(TakeDot, true, 1));
+        b.Append("O\t5\tEli\n").Append(Spot(TakeEli, true, 1));
+        b.Append("O\t6\tFay\n").Append(Spot(TakeFay, true, 1));
+        b.Append("O\t7\tCrate\n").Append(Spot(TakeJo.Offset(-4, 20, 0), true, 1));
+        b.Append("Q\t1\tAnn: a share of a level\tt\t100\t0\t518400\t25% of a level in xp (at most 164,500,000); 5,000 luminance\t\n");
+        b.Append("S\tT\t0\t0\t\tTalk to Ann\t@A share for you.\t1\n").Append("S\tU\t0\t0\t\tUse Crate\t\t7\n");
+        b.Append("Q\t2\tBo: a small share\tt\t0\t0\t-1\t0.5% of a level in xp\t\n");
+        b.Append("S\tT\t0\t0\t\tTalk to Bo\t@A little for you.\t2\n").Append("S\tU\t0\t0\t\tUse Crate\t\t7\n");
+        b.Append("Q\t3\tCy: twice over\tt\t0\t150\t0\t690,000 xp; 100% of a level in xp (at most 242,219,600); a title\t\n");
+        b.Append("S\tT\t0\t0\t\tTalk to Cy\t@Twice over, as promised.\t3\n").Append("S\tU\t0\t0\t\tUse Crate\t\t7\n");
+        b.Append("Q\t4\tDot: as it comes\tt\t0\t0\t0\tup to 5,000 xp; skill xp\t\n");
+        b.Append("S\tT\t0\t0\t\tTalk to Dot\t@As it comes, dear.\t4\n").Append("S\tU\t0\t0\t\tUse Crate\t\t7\n");
+        b.Append("Q\t5\tEli: for nothing\tt\t0\t0\t0\t\t\n");
+        b.Append("S\tT\t0\t0\t\tTalk to Eli\t@For nothing at all.\t5\n").Append("S\tU\t0\t0\t\tUse Crate\t\t7\n");
+        b.Append("Q\t6\tFay: a message\tg\t0\t0\t0\ta title\t\n");
+        b.Append("S\tT\t0\t0\t\tTalk to Fay for Message\t@Take this to Bo, quickly.\t6\n");
+        b.Append("S\tG\t1\t801\tMessage from Fay to Bo.\tGive Message from Fay to Bo.\t@From Fay? Thank you.\t2\n");
+        QuestTable table = QuestTable.Parse(new StringReader(b.ToString()));
+        e.SetQuests(table);
+        e.Settings.Routes = false;
+        utcNow = T0;
+        g.Me = Bea.Offset(0, -6, 0);
+        g.Npc(101, "Ann", TakeAnn);
+        g.Npc(102, "Bo", TakeBo);
+        g.Npc(103, "Cy", TakeCy);
+        g.Npc(104, "Dot", TakeDot);
+        g.Npc(105, "Eli", TakeEli);
+        g.Npc(106, "Fay", TakeFay);
+        int t = Run(e, 1000, 1300);
+        g.Chat.Clear();
+        string link = "<Tell:IIDString:" + Engine.LinkId + ":";
+        const string Ends = " Step 2 of 2: Use Crate. Click the name to start it.";
+        Check("(you are level 126, and all six can be had)", g.MyLevel == 126 && Opens(e) == "Ann:1 Bo:2 Cy:3 Dot:4 Eli:5 Fay:6", Opens(e));
+
+        e.ChatLine("Ann tells you, \"A share for you.\"\n");
+        Check("a share of a level: the level the quest asks for, what the share comes to at yours, the rest of the reward after it, and the days until it can be done again",
+            g.Chat.Count == 1 && g.Chat[0] == "[WP] Ann gave you a quest: " + link + "R1.1>Ann: a share of a level</Tell>. Level 100+. XP: 41,532,022 at level 126 (25% of a level, at most 164,500,000)."
+                + " Also: 5,000 luminance. Again after 6 days." + Ends + OfferHint, Since(g, 0));
+        e.ChatLine("Bo tells you, \"A little for you.\"\n");
+        Check("a share with no cap, to be had once", g.Chat.Count == 2 && g.Chat[1] == "[WP] Bo gave you a quest: " + link + "R2.1>Bo: a small share</Tell>. XP: 830,640 at level 126 (0.5% of a level)."
+            + " Once per character." + Ends, Since(g, 1));
+        e.ChatLine("Cy tells you, \"Twice over, as promised.\"\n");
+        Check("experience twice, and a level the quest ends at", g.Chat.Count == 3 && g.Chat[2] == "[WP] Cy gave you a quest: " + link + "R3.1>Cy: twice over</Tell>. Level 1-150."
+            + " XP: 690,000 and 166,128,087 at level 126 (100% of a level, at most 242,219,600). Also: a title." + Ends, Since(g, 2));
+        e.ChatLine("Dot tells you, \"As it comes, dear.\"\n");
+        Check("\"up to\", and experience that is no figure", g.Chat.Count == 4 && g.Chat[3] == "[WP] Dot gave you a quest: " + link + "R4.1>Dot: as it comes</Tell>. XP: up to 5,000. Also: skill xp." + Ends,
+            Since(g, 3));
+        e.ChatLine("Eli tells you, \"For nothing at all.\"\n");
+        Check("no reward on record: none is made up", g.Chat.Count == 5 && g.Chat[4] == "[WP] Eli gave you a quest: " + link + "R5.1>Eli: for nothing</Tell>." + Ends, Since(g, 4));
+        e.ChatLine("Fay tells you, \"Take this to Bo, quickly.\"\n");
+        Check("a reward with no experience in it; a step whose words end with a period gets no second one", g.Chat.Count == 6
+            && g.Chat[5] == "[WP] Fay gave you a quest: " + link + "R6.1>Fay: a message</Tell>. Reward: a title. Step 2 of 2: Give Message from Fay to Bo. Click the name to start it.", Since(g, 5));
+        int mark = g.Chat.Count;
+        e.Click("R1.1");
+        Check("started from the link, the quest's own header is as ever: the reward in the table's words", g.Chat[mark]
+            == "[WP] Quest: Ann: a share of a level. Level 100+. Reward: 25% of a level in xp (at most 164,500,000); 5,000 luminance. Again after 6 days.", Since(g, mark));
+        e.Command("quest clear");
+
+        // a bonus on all quest experience
+        e.Logoff();
+        e.Command("xp bonus 12");
+        t = Run(e, t + 16, 1300);
+        mark = g.Chat.Count;
+        e.ChatLine("Ann tells you, \"A share for you.\"\n");
+        e.ChatLine("Dot tells you, \"As it comes, dear.\"\n");
+        e.ChatLine("Fay tells you, \"Take this to Bo, quickly.\"\n");
+        Check("/wp xp bonus 12: counted into the figures, and said; a reward with no experience is as it was", g.Chat.Count == mark + 3
+            && g.Chat[mark] == "[WP] Ann gave you a quest: " + link + "R1.1>Ann: a share of a level</Tell>. Level 100+. XP: 46,515,865 at level 126 (25% of a level, at most 164,500,000), +12% counted."
+                + " Also: 5,000 luminance. Again after 6 days." + Ends + OfferHint
+            && g.Chat[mark + 1] == "[WP] Dot gave you a quest: " + link + "R4.1>Dot: as it comes</Tell>. XP: up to 5,600, +12% counted. Also: skill xp." + Ends
+            && g.Chat[mark + 2] == "[WP] Fay gave you a quest: " + link + "R6.1>Fay: a message</Tell>. Reward: a title. Step 2 of 2: Give Message from Fay to Bo. Click the name to start it.", Since(g, mark));
+        e.Command("xp bonus 0");
+
+        // your level
+        e.Logoff();
+        g.MyLevel = 275;
+        t = Run(e, t + 16, 1300);
+        mark = g.Chat.Count;
+        e.ChatLine("Ann tells you, \"A share for you.\"\n");
+        Check("at level 275 the share is more than its cap: the cap", g.Chat.Count == mark + 1 && g.Chat[mark].IndexOf(" Level 100+. XP: 164,500,000 at level 275 (25% of a level, at most 164,500,000). Also: ", StringComparison.Ordinal) > 0,
+            Since(g, mark));
+        Check("...and Cy's quest, up to level 150, can't be had", Opens(e).IndexOf("Cy", StringComparison.Ordinal) < 0, Opens(e));
+        e.Logoff();
+        g.MyLevel = 150;
+        t = Run(e, t + 16, 1300);
+        mark = g.Chat.Count;
+        e.ChatLine("Cy tells you, \"Twice over, as promised.\"\n");
+        Check("at level 150, the last level it is for, it can: the level is not said to be outside it", g.Chat.Count == mark + 1
+            && g.Chat[mark].IndexOf("</Tell>. Level 1-150. XP: 690,000 and ", StringComparison.Ordinal) > 0, Since(g, mark));
+        e.Logoff();
+        g.MyLevel = 100;
+        t = Run(e, t + 16, 1300);
+        mark = g.Chat.Count;
+        e.ChatLine("Ann tells you, \"A share for you.\"\n");
+        Check("...and at level 100 Ann's, from level 100, likewise", g.Chat.Count == mark + 1 && g.Chat[mark].IndexOf("</Tell>. Level 100+. XP: ", StringComparison.Ordinal) > 0, Since(g, mark));
+        e.Logoff();
+        g.MyLevel = 0;
+        t = Run(e, t + 16, 1300);
+        mark = g.Chat.Count;
+        e.ChatLine("Ann tells you, \"A share for you.\"\n");
+        e.ChatLine("Cy tells you, \"Twice over, as promised.\"\n");
+        Check("your level not known: every quest counts as one for you, and a share stays a share", g.Chat.Count == mark + 2
+            && g.Chat[mark].IndexOf("</Tell>. Level 100+. XP: 25% of a level, at most 164,500,000. Also: 5,000 luminance. Again after 6 days.", StringComparison.Ordinal) > 0
+            && g.Chat[mark + 1].IndexOf("</Tell>. Level 1-150. XP: 690,000 and 100% of a level, at most 242,219,600. Also: a title.", StringComparison.Ordinal) > 0, Since(g, mark));
+        Check("nothing was sent to the server", g.Typed.Count == 0);
     }
 
     static QuestTable Parsed(string text) { return QuestTable.Parse(new StringReader(text)); }
@@ -3388,7 +4569,279 @@ public static partial class Tests
         }
 
         WindowRealFitTests(q);
+        RealTakeTests(q, ties);
         QuestRandomPlay(q);
+    }
+
+    static readonly Regex XpTermRe = new Regex("^(up to )?[0-9][0-9,]* xp$|^[0-9.]+% of a level in xp( \\(at most [0-9,]+\\))?$");
+    static readonly Regex StartLinkRe = new Regex(":(R([0-9]+)\\.([0-9]+))>");
+
+    /// <summary>
+    /// 1.14 and 1.15 against the real table: every talk that a quest begins with, said to you by its NPC where
+    /// the table has it. Once with /wp autostart on (the quest starts) and once as it comes (the quest is shown).
+    /// </summary>
+    static void RealTakeTests(QuestTable q, QuestTies ties)
+    {
+        section = "the real quest table: handed out by an NPC (1.14, 1.15)";
+        // what the table's rewards have of experience, read one way by the level a quest is sized for (1.12)
+        // and another way by the words for it (1.15): both find it in the same rewards
+        int withXp = 0, twice = 0;
+        string unlike = "";
+        foreach (Quest x in q.All)
+        {
+            string rest;
+            string words = LevelMath.XpWords(x.Reward, 0, 0, out rest);
+            List<string> others = new List<string>();
+            int figures = 0;
+            foreach (string term in x.Reward.Split(';'))
+            {
+                if (term.Trim().Length == 0) continue;
+                if (XpTermRe.IsMatch(term.Trim())) figures++;
+                else others.Add(term.Trim());
+            }
+            if (figures > 0) withXp++;
+            if (figures > 1) twice++;
+            if ((words.Length > 0) != (figures > 0) || (words.Length > 0) != (LevelMath.OfReward(x.Reward) > 0) || rest != string.Join("; ", others.ToArray())
+                || (figures > 0 && words.Split(new string[] { " and " }, StringSplitOptions.None).Length != figures)) unlike += x.Name + "; ";
+        }
+        Console.WriteLine("  rewards with experience in figures: " + withXp + " of " + q.All.Count + " quests (" + twice + " of them have it twice)");
+        Check("every reward: its experience is found where the level it is sized for finds it, each figure once, and the rest is the rest", unlike.Length == 0 && withXp > 2000 && twice > 10, unlike);
+
+        FakeGame g; FakeDrawer d;
+        Engine e = NewEngine(out g, out d);
+        e.SetQuests(q);
+        e.Settings.Routes = false;
+        g.MyLevel = 0;                      // (not known: every quest counts as one for you)
+        int t = 1000;
+        foreach (bool start in new bool[] { true, false })
+        {
+        e.Settings.AutoStart = start;
+        Dictionary<string, bool> seen = new Dictionary<string, bool>(StringComparer.Ordinal);
+        int talks = 0, started = 0, plainest = 0, offered = 0, nothing = 0, most = 0;
+        string wrong = "";
+        foreach (Quest x in q.All)
+        {
+            int talk = Engine.TalkOf(x);
+            if (talk < 0) continue;
+            QuestStep s = x.Steps[talk];
+            foreach (QuestSpot sp in s.Spots)
+            {
+                if (!sp.HasZ || sp.Name.Length == 0) continue;
+                string key = sp.Name.ToLowerInvariant() + "|" + sp.Pos.LocText + "|" + s.Say;
+                if (seen.ContainsKey(key)) continue;
+                seen[key] = true;
+                talks++;
+                g.Npc(1, sp.Name, sp.Pos);
+                g.Me = sp.Pos.Offset(1.5, 0, 0);
+                t = Run(e, t + 16, 150);
+                int mark = g.Chat.Count;
+                e.ChatLine(s.Say.Length == 0 ? sp.Name + " tells you, \"Well met.\"\n"
+                         : s.Say[0] == '@' ? sp.Name + " tells you, \"" + s.Say.Substring(1) + " and so on.\"\n" : s.Say + " and so on.\n");
+                if (start && e.Quest != null)
+                {
+                    started++;
+                    if (g.Chat[mark].IndexOf("It is the plainest of ", StringComparison.Ordinal) > 0) plainest++;
+                    int at = Engine.TalkOf(e.Quest);
+                    if (at < 0 || e.QuestStepIndex < at + 1 || !e.QuestFollowed || Array.IndexOf(e.Quest.Steps[at].Names, sp.Name) < 0
+                        || !g.Chat[mark].StartsWith("[WP] " + sp.Name + " gave you a quest.", StringComparison.Ordinal)) wrong += x.Name + "; ";
+                }
+                else if (!start && g.Chat.Count == mark + 1 && g.Chat[mark].StartsWith("[WP] " + sp.Name + " gave you a quest: <Tell:IIDString:" + Engine.LinkId + ":R", StringComparison.Ordinal))
+                {
+                    // shown, not started: the line names a quest of this NPC's and the step after its talk, says
+                    // what the table has of its reward, and its link starts just that
+                    started++;
+                    string line = g.Chat[mark];
+                    if (line.IndexOf("It is the plainest of ", StringComparison.Ordinal) > 0) plainest++;
+                    Match m = StartLinkRe.Match(line);
+                    Quest shown = m.Success ? q.ById(int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture)) : null;
+                    int step = m.Success ? int.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture) : -1;
+                    int at = shown == null ? -1 : Engine.TalkOf(shown);
+                    bool hasXp = shown != null && LevelMath.OfReward(shown.Reward) > 0;
+                    if (e.Quest != null || shown == null || at < 0 || step != at + 1 || step >= shown.Steps.Length || Array.IndexOf(shown.Steps[at].Names, sp.Name) < 0
+                        || line.IndexOf(">" + shown.Name + "</Tell>.", StringComparison.Ordinal) < 0
+                        || line.IndexOf(" Step " + (step + 1) + " of " + shown.Steps.Length + ": " + shown.Steps[step].Text, StringComparison.Ordinal) < 0
+                        || line.IndexOf(" Click the name to start it.", StringComparison.Ordinal) < 0 || !line.EndsWith(OfferHint, StringComparison.Ordinal)
+                        || (line.IndexOf("</Tell>. XP: ", StringComparison.Ordinal) > 0 || line.IndexOf("+. XP: ", StringComparison.Ordinal) > 0 || line.IndexOf("0. XP: ", StringComparison.Ordinal) > 0) != hasXp
+                        || (line.IndexOf(" Reward: " + shown.Reward + ".", StringComparison.Ordinal) > 0) != (!hasXp && shown.Reward.Length > 0)
+                        || line.IndexOf("..", StringComparison.Ordinal) >= 0 && shown.Name.IndexOf("..", StringComparison.Ordinal) < 0 && shown.Steps[step].Text.IndexOf("..", StringComparison.Ordinal) < 0
+                           && shown.Reward.IndexOf("..", StringComparison.Ordinal) < 0)
+                        wrong += x.Name + " (shown); ";
+                    else
+                    {
+                        e.Click(m.Groups[1].Value);
+                        if (!ReferenceEquals(e.Quest, shown) || e.QuestStepIndex != step || !e.QuestFollowed) wrong += x.Name + " (clicked); ";
+                    }
+                }
+                else if (g.Chat.Count > mark)
+                {
+                    offered++;
+                    int n = e.QuestResults.Count;
+                    if (n > most) most = n;
+                    if (n < 2 || !g.Chat[mark].StartsWith("[WP] That talk with " + sp.Name + " begins ", StringComparison.Ordinal) || g.Chat.Count != mark + 1 + n) wrong += x.Name + " (list); ";
+                    foreach (QuestHit h in e.QuestResults)
+                        if (h.Step != Engine.TalkOf(h.Quest) + 1 || h.Step >= h.Quest.Steps.Length) wrong += h.Quest.Name + " (listed); ";
+                }
+                else nothing++;
+                if (!e.NpcTook(x)) wrong += x.Name + " (not taken); ";
+                e.Command("quest clear");
+                e.QuestResults = new List<QuestHit>();
+                e.Logoff();
+                g.NpcGone(1);
+                g.Chat.Clear();
+            }
+        }
+        Console.WriteLine("  talks that begin a quest, said by their NPC where it stands (/wp autostart " + (start ? "on" : "off") + "): " + talks + "; " + started
+            + (start ? " start a quest (" : " show a quest (") + plainest + " of them the plainest of several), "
+            + offered + " offer several (at most " + most + "), " + nothing + " are all there is to their quest");
+        string how = start ? "/wp autostart on: " : "as it comes: ";
+        Check(how + (start ? "every talk that begins a quest starts it, offers the quests it leads to, or is all there is to it"
+                           : "every talk that begins a quest shows it with a link that starts it, offers the quests it leads to, or is all there is to it"),
+            wrong.Length == 0 && started + offered + nothing == talks, wrong);
+        Check(how + "579 such talks in the stock data: 275 " + (start ? "start" : "show") + " a quest (36 the plainest of several), 78 offer several, 226 are all there is", talks == 579 && started == 275
+            && plainest == 36 && offered == 78 && nothing == 226 && most == 8, talks + " " + started + " " + plainest + " " + offered + " " + nothing + " " + most);
+        Check("none of it sent anything to the server", g.Typed.Count == 0);
+        }
+
+        // two of them as the game has them, with the flags' ties and a quest list
+        Engine.UtcSource realClock = Engine.UtcClock;
+        Engine.UtcClock = delegate { return utcNow; };
+        try
+        {
+            utcNow = T0;
+            e.SetQuestTies(ties);
+            e.Settings.AutoStart = true;
+            Quest polar = q.ByName("Polar Ursuin kill task (Mariabella Varanese)"), eater = q.ByName("Abhorrent Eater kill task (Rand, Game Hunter)");
+            Check("(the two NPCs' tasks are in the table, each beginning with a talk at a place)", polar != null && eater != null && Engine.TalkOf(polar) == 0 && Engine.TalkOf(eater) == 0
+                && polar.Steps[0].Spots.Length == 1 && eater.Steps[0].Spots.Length == 1);
+            if (polar == null || eater == null || polar.Steps[0].Spots.Length == 0 || eater.Steps[0].Spots.Length == 0) return;
+            const string HerWords = "Mariabella Varanese tells you, \"So, you wish to prove your hunting prowess? Well then.\"\n";
+            g.MyLevel = 60;
+            g.Npc(1, "Mariabella Varanese", polar.Steps[0].Spots[0].Pos);
+            g.Me = polar.Steps[0].Spots[0].Pos.Offset(2, 0, 0);
+            t = Run(e, t + 16, 150);
+            int m = g.Chat.Count;
+            e.ChatLine(HerWords);
+            Check("Mariabella Varanese hands out her Polar Ursuin task: it starts at the killing", e.Quest == polar && e.QuestStepIndex == 1 && e.Target != null && e.Target.Name == "Polar Ursuin"
+                && g.Chat[m] == "[WP] Mariabella Varanese gave you a quest. /wp autostart off: quests wait until you start them."
+                && g.Chat[m + 1] == "[WP] Quest: Polar Ursuin kill task (Mariabella Varanese). Level 50+. Reward: 22,500,000 xp; a title; Polar Ursuin Pounder Plaque. Again after 20 hours.", Since(g, m));
+            e.Command("quest clear");
+            e.Logoff();
+            g.MyLevel = 49;
+            t = Run(e, t + 16, 150);
+            m = g.Chat.Count;
+            e.ChatLine(HerWords);
+            Check("at level 49 it is not for you yet: no ! over her, and her words start nothing", e.Quest == null && g.Chat.Count == m && e.NpcOpens.Count == 0);
+            g.MyLevel = 60;
+            Feed(e, QLine("polarursuinkillcount", 4, utcNow - 30, "Polar Ursuin Kill Task", 25, 0));
+            t = Run(e, t + 16, Engine.TrackQuietMs + 1300);
+            m = g.Chat.Count;
+            e.ChatLine(HerWords);
+            Check("with its kill count on your quest list it is under way: her words start nothing", e.Quest == null && g.Chat.Count == m && e.NpcOpens.Count == 0);
+            Feed(e, QLine("somethingelse", 1, utcNow - 30, "Something else", -1, 0));
+            t = Run(e, t + 16, Engine.TrackQuietMs + 1300);
+            g.NpcGone(1);
+            e.Logoff();
+
+            g.Npc(2, "Rand, Game Hunter", eater.Steps[0].Spots[0].Pos);
+            g.Me = eater.Steps[0].Spots[0].Pos.Offset(2, 0, 0);
+            t = Run(e, t + 16, 150);
+            m = g.Chat.Count;
+            e.ChatLine("Rand, Game Hunter tells you, \"This month I've tagged Voracious Eaters, Abhorrent Eaters and more.\"\n");
+            List<string> names = new List<string>();
+            foreach (QuestHit h in e.QuestResults) names.Add(h.Quest.Name);
+            Check("Rand, Game Hunter hands out a month's five kill tasks with one talk: none starts, the five are listed, the plain tasks and not the longer quests made of them",
+                e.Quest == null && g.Chat.Count == m + 6 && g.Chat[m] == "[WP] That talk with Rand, Game Hunter begins 5 quests on record. Click one, or /wp quest 1:"
+                && names.Count == 5 && names.TrueForAll(delegate(string n) { return n.EndsWith(" kill task (Rand, Game Hunter)", StringComparison.Ordinal); })
+                && names.Contains("Abhorrent Eater kill task (Rand, Game Hunter)") && names.Contains("Voracious Eater kill task (Rand, Game Hunter)"), string.Join(" / ", names.ToArray()));
+            e.Command("quest 1");
+            Check("...one picked from the list starts at its killing", e.Quest != null && e.QuestStepIndex == 1 && e.Quest.Steps[1].Kind == 'K');
+            e.Command("quest clear");
+            e.Logoff();
+
+            // ---- as it comes (1.15): shown, with what it pays at your level
+            e.Settings.AutoStart = false;
+            string link = "<Tell:IIDString:" + Engine.LinkId + ":R";
+            t = Run(e, t + 16, 150);
+            m = g.Chat.Count;
+            e.ChatLine("Rand, Game Hunter tells you, \"This month I've tagged Voracious Eaters, Abhorrent Eaters and more.\"\n");
+            Check("as it comes, Rand's five are listed just the same", e.Quest == null && g.Chat.Count == m + 6
+                && g.Chat[m] == "[WP] That talk with Rand, Game Hunter begins 5 quests on record. Click one, or /wp quest 1:" && e.QuestResults.Count == 5, Since(g, m));
+            e.QuestResults = new List<QuestHit>();
+            g.NpcGone(2);
+            e.Logoff();
+            Feed(e, QLine("somethingelse", 1, utcNow - 30, "Something else", -1, 0));
+            g.MyLevel = 60;
+            g.Npc(1, "Mariabella Varanese", polar.Steps[0].Spots[0].Pos);
+            g.Me = polar.Steps[0].Spots[0].Pos.Offset(2, 0, 0);
+            t = Run(e, t + 16, Engine.TrackQuietMs + 1300);
+            m = g.Chat.Count;
+            e.ChatLine(HerWords);
+            Check("Mariabella Varanese's task is shown: its level, the experience, the rest of the reward, the twenty hours, and the killing it goes on with", e.Quest == null && g.Chat.Count == m + 1
+                && g.Chat[m] == "[WP] Mariabella Varanese gave you a quest: " + link + polar.Id + ".1>Polar Ursuin kill task (Mariabella Varanese)</Tell>. Level 50+. XP: 22,500,000."
+                    + " Also: a title; Polar Ursuin Pounder Plaque. Again after 20 hours. Step 2 of 3: Kill 25 Polar Ursuin. Click the name to start it." + OfferHint, Since(g, m));
+            m = g.Chat.Count;
+            e.Click("R" + polar.Id + ".1");
+            Check("...a click on its name starts it at the killing", e.Quest == polar && e.QuestStepIndex == 1 && e.QuestFollowed && e.Target != null && e.Target.Name == "Polar Ursuin"
+                && g.Chat[m] == "[WP] Quest: Polar Ursuin kill task (Mariabella Varanese). Level 50+. Reward: 22,500,000 xp; a title; Polar Ursuin Pounder Plaque. Again after 20 hours.", Since(g, m));
+            e.Command("quest clear");
+            g.NpcGone(1);
+            e.Logoff();
+
+            // two that pay a share of a level
+            Quest niffis = q.ByName("Benek Niffis kill task (Colista Fluress)"), ripper = q.ByName("Olthoi Ripper kill task (Marcello)");
+            Check("(two kill tasks that pay a share of a level, each beginning with a talk at a place; the second asks for level 130)", niffis != null && ripper != null
+                && Engine.TalkOf(niffis) == 0 && Engine.TalkOf(ripper) == 0 && niffis.Steps[0].Spots.Length == 1 && ripper.Steps[0].Spots.Length == 1 && ripper.MinLevel == 130
+                && niffis.Reward == "30% of a level in xp (at most 60,000,000); a title" && ripper.Reward == "72% of a level in xp (at most 200,000,000); a title; Olthoi Ripper Reducer Plaque",
+                niffis == null || ripper == null ? "missing" : niffis.Reward + " | " + ripper.Reward);
+            if (niffis == null || ripper == null || niffis.Steps[0].Spots.Length == 0 || ripper.Steps[0].Spots.Length == 0) return;
+            g.MyLevel = 126;
+            g.Npc(3, "Colista Fluress", niffis.Steps[0].Spots[0].Pos);
+            g.Me = niffis.Steps[0].Spots[0].Pos.Offset(2, 0, 0);
+            t = Run(e, t + 16, 1300);
+            m = g.Chat.Count;
+            e.ChatLine("Colista Fluress tells you, \"I can hear it. Can you?\"\n");
+            Check("Colista Fluress's task pays 30% of a level, at most 60,000,000: at level 126 that is 49,838,426", e.Quest == null && g.Chat.Count == m + 1
+                && g.Chat[m] == "[WP] Colista Fluress gave you a quest: " + link + niffis.Id + ".1>Benek Niffis kill task (Colista Fluress)</Tell>."
+                    + " XP: 49,838,426 at level 126 (30% of a level, at most 60,000,000). Also: a title. Again after 20 hours. Step 2 of 3: Kill 50 Benek Niffis. Click the name to start it." + OfferHint,
+                Since(g, m));
+            e.Logoff();
+            g.MyLevel = 60;
+            t = Run(e, t + 16, 1300);
+            m = g.Chat.Count;
+            e.ChatLine("Colista Fluress tells you, \"I can hear it. Can you?\"\n");
+            Check("...at level 60: 3,068,065", g.Chat.Count == m + 1 && g.Chat[m].IndexOf("</Tell>. XP: 3,068,065 at level 60 (30% of a level, at most 60,000,000). Also: a title.", StringComparison.Ordinal) > 0, Since(g, m));
+            g.NpcGone(3);
+            e.Logoff();
+            g.MyLevel = 130;
+            g.Npc(4, "Marcello", ripper.Steps[0].Spots[0].Pos);
+            g.Me = ripper.Steps[0].Spots[0].Pos.Offset(2, 0, 0);
+            t = Run(e, t + 16, 1300);
+            m = g.Chat.Count;
+            e.ChatLine("Marcello tells you, \"So, you wish to prove your hunting prowess? Well then.\"\n");
+            Check("Marcello's task, from level 130: 72% of a level there is 134,843,184", e.Quest == null && g.Chat.Count == m + 1
+                && g.Chat[m] == "[WP] Marcello gave you a quest: " + link + ripper.Id + ".1>Olthoi Ripper kill task (Marcello)</Tell>. Level 130+."
+                    + " XP: 134,843,184 at level 130 (72% of a level, at most 200,000,000). Also: a title; Olthoi Ripper Reducer Plaque. Again after 20 hours. Step 2 of 3: Kill 250 Olthoi Ripper."
+                    + " Click the name to start it." + OfferHint, Since(g, m));
+            e.Logoff();
+            g.MyLevel = 200;
+            e.Command("xp bonus 12");
+            t = Run(e, t + 16, 1300);
+            m = g.Chat.Count;
+            e.ChatLine("Marcello tells you, \"So, you wish to prove your hunting prowess? Well then.\"\n");
+            Check("...at level 200 the cap, and with /wp xp bonus 12 that much on top of it", g.Chat.Count == m + 1
+                && g.Chat[m].IndexOf(" Level 130+. XP: 224,000,000 at level 200 (72% of a level, at most 200,000,000), +12% counted. Also: a title; Olthoi Ripper Reducer Plaque.", StringComparison.Ordinal) > 0, Since(g, m));
+            e.Command("xp bonus 0");
+            e.Logoff();
+            g.MyLevel = 129;
+            t = Run(e, t + 16, 1300);
+            m = g.Chat.Count;
+            e.ChatLine("Marcello tells you, \"So, you wish to prove your hunting prowess? Well then.\"\n");
+            Check("...at level 129 it is not for you yet: nothing is shown", e.Quest == null && g.Chat.Count == m && e.NpcOpens.Count == 0, Since(g, m));
+            g.NpcGone(4);
+            e.Logoff();
+            Check("none of it sent anything to the server", g.Typed.Count == 0);
+        }
+        finally { Engine.UtcClock = realClock; }
     }
 
     /// <summary>Is a quest among the best ten for a search?</summary>
