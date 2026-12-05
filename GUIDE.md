@@ -1,11 +1,12 @@
 # WaypointMarker guide
 
-The details behind [README.md](README.md): how quests, the quest tracker, the XP list, the marker and the routes work, what they go by, and where they stop.
+The details behind [README.md](README.md): how quests, the quest tracker, the XP list, favorites, the marker and the routes work, what they go by, and where they stop.
 
 - [Quests, start to finish](#quests-start-to-finish)
 - [The quest tracker](#the-quest-tracker)
 - [The best experience for your level](#the-best-experience-for-your-level)
 - [Refresh, and the one thing this plugin sends](#refresh-and-the-one-thing-this-plugin-sends)
+- [Favorites](#favorites)
 - [How the marker behaves](#how-the-marker-behaves)
 - [The fast way](#the-fast-way)
 - [Dungeons](#dungeons)
@@ -162,8 +163,9 @@ Chat says that once per login, when the first icon shows.
 - Your quest list doesn't say otherwise. The list is the Tracker tab's: kept from your last session, and brought up to date by Refresh. A quest shows no "!" while its timer runs, when it was a one-time quest and is done, or while its kill task is handed out and being counted.
 - If the quest is for the members of a society, the member's flag is on your list.
 - You aren't past that talk already on the quest you follow.
+- The NPC hasn't handed it to you since your list was last read (see [Taking a quest from one of them](#taking-a-quest-from-one-of-them)).
 
-A quest whose NPC keeps no flag for it can't be told from a new one, so it always shows. 398 of the 967 quests that begin at an NPC are like that; most of those can be had at any time anyway.
+A quest whose NPC keeps no flag for it can't be told from a new one by your quest list, so its "!" shows until that NPC hands it to you, and again after your next login. 398 of the 967 quests that begin at an NPC are like that; most of those can be had at any time anyway.
 
 **The color of the "!" and of the "?"** goes by the quest's level against yours. For a "?" that is the quest you would hand in. The diamonds of the quest you follow go by the same table:
 
@@ -198,6 +200,85 @@ Good to know:
 - The table is the stock server's. An NPC your server moved or added isn't in it.
 - `/wp npcs off` turns the icons off and `/wp npcs on` turns them on again. `/wp status` says how many NPCs your game shows, how many have a "!" and how many a "?".
 - It only reads: Decal's lists of the NPCs and vendors around you, and of what is in your pack. Nothing is selected, and nothing is sent.
+
+### Taking a quest from one of them
+
+Talk to an NPC with a "!", and when it hands you its quest, chat shows what you got:
+
+```
+Mariabella Varanese tells you, "So, you wish to prove your hunting prowess? ..."
+[WP] Mariabella Varanese gave you a quest: Polar Ursuin kill task (Mariabella Varanese). Level 50+. XP: 22,500,000. Also: a title; Polar Ursuin Pounder Plaque. Again after 20 hours. Step 2 of 3: Kill 25 Polar Ursuin. Click the name to start it.
+```
+
+The quest's name is a link. Click it, and the quest starts at the step after the talk: chat lists its steps, the marker goes to the killing, and from there it is followed like one you picked with `/wp quest`. Leave it, and nothing changes: the marker stays where it was. The NPC's "!" goes either way, because the quest is yours in the game whatever the marker does.
+
+What the line has, where the table has it:
+
+- the level the quest asks for;
+- the experience. A plain figure is the table's: "XP: 22,500,000". A share of a level is worked out for the level you are on, the way the server does it, with the share and its cap after it: "XP: 49,838,426 at level 126 (30% of a level, at most 60,000,000)". A bonus you set with `/wp xp bonus` is counted in, and the line says so: "+12% counted";
+- the rest of the reward, after "Also:". A reward with no experience in it comes whole, after "Reward:";
+- how soon the quest can be done again;
+- the step it goes on with.
+
+The first such line after you log in ends with a hint: "/wp autostart on: quests start by themselves."
+
+**What it goes by** is the NPC's own answer as it hands the quest out: the same words that tick off the first step of a quest you follow. "Come back tomorrow" is a different answer and shows nothing. The same words from anybody else show nothing either: words an NPC tells you alone have to come from that NPC, and a line about what an NPC does ("... smiles at you gently.") has to be the game's own line, which begins with those words or with the NPC's name. What a player says or acts out comes with that player's name in front.
+
+It only goes by the NPCs that have a "!" for you at that moment, so the same rules decide: your level, your quest list, and the place the NPC stands at.
+
+**One talk, several quests.** The table often has more than one quest that begins with the same talk.
+
+- Quests that the talk is all of (the NPC gives you something then and there) have nothing to start, so they get no line. The "!" goes, and that is it.
+- Quests that go on with the same next step: the plainest one is shown, the one with the fewest steps, and the line says how many there are and how to find the others.
+- Quests that go on in different ways (an NPC who hands out five kill tasks with one talk): they are listed, the plainest of each way, and a click starts one at the step after the talk:
+
+```
+[WP] That talk with Rand, Game Hunter begins 5 quests on record. Click one, or /wp quest 1:
+[WP] 1. Abhorrent Eater kill task (Rand, Game Hunter) (3 steps: 2,000,000 xp)
+...
+```
+
+Of the 579 such talks in the table, 275 show a quest (36 of those the plainest of several), 78 lead to a list, and 226 are all there is to their quest.
+
+**The quest you follow** is left alone by a quest that is shown. Its own talk still moves it on:
+
+- The quest you follow is the one being handed out, and you weren't at its talk yet (it begins with a way to the NPC): it goes on from the step after the talk. That is following, not starting. If you had put it on hold, it stays on hold and is shown like any other: the link takes it up at the step after the talk.
+- The quest you follow goes on with those words (a talk in the middle of it): it goes on, and the line is its own. When the words end the quest you follow, a quest that begins with them is shown: the next one in a chain.
+- The NPC of the quest you follow says its opening words again. Many say the same thing first, whatever you come for. Nothing is shown.
+
+**The "!" stays away** once an NPC has handed its quest over, also when you never start it or drop it. It shows again when:
+
+- your quest list holds the quest back and then lets it go: its timer has run out, or its kill task has been handed in (Refresh keeps the list up to date);
+- you finish the quest through its steps and it is one that can be done again any time;
+- you log in again. What was handed out is kept for the session, not in a file.
+
+**`/wp autostart on`** starts the quest for you instead of showing it:
+
+```
+[WP] Mariabella Varanese gave you a quest. /wp autostart off: quests wait until you start them.
+[WP] Quest: Polar Ursuin kill task (Mariabella Varanese). Level 50+. Reward: 22,500,000 xp; a title; Polar Ursuin Pounder Plaque. Again after 20 hours.
+[WP] 1. Talk to Mariabella Varanese to start
+[WP] 2. Kill 25 Polar Ursuin
+[WP] 3. Go back to Mariabella Varanese
+[WP] Step 2 of 3: Kill 25 Polar Ursuin. Around ...
+```
+
+The marker goes to the step after the talk. If you were following another quest, the new one takes over, and its line has the way back in it:
+
+```
+[WP] Leilah gave you a quest. You were on Polar Ursuin kill task (Mariabella Varanese), step 2 of 3: click it to go back.
+```
+
+A click on the name puts you back on that quest at the step you were at. `/wp autostart off` is how it comes. The switch is kept per character, and `/wp status` says which way it is.
+
+Good to know:
+
+- It needs the icons. With `/wp npcs off` no NPC has a "!", and nothing is shown or started.
+- With a quest list that was never read or is old, an NPC may have a "!" for a quest you already carry, and its words then show that quest again. Refresh on the Tracker tab before you make the rounds.
+- The words are the stock server's. A server that rewrote what an NPC says gets no line from it: `/wp quest <text>` works as ever.
+- The figures are the stock rewards. A server that changed a reward pays what it pays.
+- A few NPCs ask you yes or no before they hand a quest out: 16 of the 386 NPCs that quests begin with have such a question in their script. The plugin sees the NPC's words, not your answer. Where the words on record come before the question, a quest you turn down is shown all the same (and with `/wp autostart on` it starts: `/wp quest clear` drops it).
+- Nothing is read or sent for this beyond what the icons read: it goes by the lines in your chat.
 
 ## The quest tracker
 
@@ -399,6 +480,39 @@ What the tracker can't do:
 - Some servers have `/myquests` switched off. The tab then says "This server has /myquests turned off", and there is nothing to list.
 - Timers go by your PC's clock against the server's time stamps. A PC clock that is five minutes off moves every timer by five minutes.
 - Which tab a flag lands on is a rule, not something the server says: Timed is anything you can do again, with a wait or without. KillTask is a flag with no wait whose name or description says it counts kills. Once is the rest. Run over all 4,237 quest flags of the stock server data, the rule puts 180 of the 181 real kill counters on the KillTask tab. A server's own flags may land oddly; an issue saying which helps.
+
+## Favorites
+
+Places of your own under names of your own: a hunting spot, a portal your server added, the way into a dungeon you keep going back to.
+
+The window's Main tab has two tabs under the mark buttons. **Find** is the search box and its list. **Favorites** is the list of your saved places, with a box for a name and two buttons over it:
+
+- **Save mark** keeps what is marked right now, under the name in the box. With the box empty, the place keeps the name it has ("Emily Yarow").
+- **Save here** keeps the spot you stand on, under the name in the box. It needs a name. The marker is left alone, so a quest you follow stays marked.
+- Only the two buttons save. Enter in the box does nothing.
+
+Each favorite is a row: its name, where it is (map coordinates, or the dungeon it is in), and how far it is from you. The distances are kept up to date while the tab is open.
+
+- A click on a row marks the place, like any other mark.
+- **Forget**, at the end of a row, asks first: the button turns into "Sure?", and a second click on it forgets the place. A click anywhere else keeps it.
+- The same name again moves the place. The line under the list says "Updated", and there is no second row.
+
+The line under the list says what your last click came to, or how many favorites there are.
+
+They are the saved places the commands have always had, in the same file (`<Server>_places.txt`):
+
+```
+/wp save [name]     keep the marked spot under a name
+/wp forget <name>   drop one
+/wp places          list them in chat, each a link (/wp favorites does the same)
+/wp <name>          mark one
+```
+
+Good to know:
+
+- They are shared by your characters on a server, and each server has its own. A second game window on the same PC sees a change within a second while its Favorites tab is open.
+- A dungeon as such can't be kept: it has no single spot. Mark something inside it and keep that.
+- Nothing is sent for any of it. It reads where you stand and what is marked.
 
 ## How the marker behaves
 

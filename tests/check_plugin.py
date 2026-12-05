@@ -550,7 +550,10 @@ def main():
             bad("the window's tabs should be Main, Quests, Tracker, XP, Options: %s" % books.get("nbMain"))
         if books.get("nbTrack") != ["Timed", "KillTask", "Once"]:
             bad("the tracker's tabs should be Timed, KillTask, Once: %s" % books.get("nbTrack"))
-        for label, lst in (("Timed", "lstTimed"), ("KillTask", "lstKillTask"), ("Once", "lstOnce"), ("XP", "lstXp")):
+        # 1.15: the Main page's own two tabs, the search and the favorites, each with its list
+        if books.get("nbMark") != ["Find", "Favorites"]:
+            bad("the Main page's tabs should be Find, Favorites: %s" % books.get("nbMark"))
+        for label, lst in (("Timed", "lstTimed"), ("KillTask", "lstKillTask"), ("Once", "lstOnce"), ("XP", "lstXp"), ("Find", "lstResults"), ("Favorites", "lstFav")):
             found = [pg for pg in root.iter("page") if pg.get("label") == label]
             names = [c.get("name") for pg in found for c in pg.iter("control") if (c.get("progid") or "").lower() == "decalcontrols.list"]
             if names != [lst]:
@@ -559,6 +562,19 @@ def main():
         xp_cols = [len(c.findall("column")) for c in root.iter("control") if c.get("name") == "lstXp"]
         if xp_cols != [4] or "public const int XpGoColumn = 3;" not in all_code:
             bad("the XP list should have four columns, the last one the engine's XpGoColumn: %s" % xp_cols)
+        # 1.15: the same for the Favorites list and its "Forget"
+        fav_cols = [len(c.findall("column")) for c in root.iter("control") if c.get("name") == "lstFav"]
+        if fav_cols != [4] or "public const int FavGoColumn = 3;" not in all_code:
+            bad("the Favorites list should have four columns, the last one the engine's FavGoColumn: %s" % fav_cols)
+        # ...and the Favorites tab sends nothing: its buttons and its list go to the engine's own two calls
+        for needed in ("btnFavMark.Hit += delegate { DoFavSave(false); };", "btnFavHere.Hit += delegate { DoFavSave(true); };",
+                       "if (engine.FavSave(txtFav.Text, here)) txtFav.Text = \"\";", "try { engine.FavClick(row, col); }"):
+            if needed not in view_code:
+                bad("the Favorites tab's wiring changed: MainView.cs no longer has: %s" % needed)
+        # ...and its box saves nothing by itself: Virindi's box says "End" whenever it loses the keyboard, so
+        # only the two buttons may save
+        if "txtFav.End" in view_code or "txtFav.Change" in view_code or view_code.count("DoFavSave(") != 3:
+            bad("the Favorites box should not be listened to: only Save mark and Save here save")
         # the box for "Refresh sends /myquests" starts out the way the setting behind it does (on, since 1.6.1)
         send = [c for c in root.iter("control") if c.get("name") == "chkTrackSend"]
         settings_code = open(os.path.join(src, "src", "Settings.cs"), encoding="utf-8").read()

@@ -640,6 +640,7 @@ namespace WaypointMarker
                 trackNextSecond = unchecked(now + 1000);
                 TrackSecond();
                 XpSecond(now);
+                FavSecond();
             }
             if (trackDirty && unchecked(now - trackSaveAt) >= 0) TrackSave();
         }
@@ -684,6 +685,7 @@ namespace WaypointMarker
             int stamp = ++TrackSerial;
             trackByKey.Clear();
             foreach (QuestFlag f in Tracker.Flags) trackByKey[f.Key] = f;
+            TakenSettle();                      // 1.14: what an NPC handed you and the list now knows of is the list's to tell
             int level = XpLevel();              // a timer that is a pick of experience gets a star and what it pays at this level
             foreach (QuestFlag f in Tracker.Flags)
             {

@@ -37,17 +37,27 @@ namespace WaypointMarker
         IList lstXp;
         IButton btnXpRefresh;
         IStaticText lblXp;
+        // 1.15: the Main page has two tabs of its own under the marked spot's lines and the mark buttons. Find is
+        // the search box and its list; Favorites is a box for a name, two save buttons, the saved places and a line.
+        INotebook nbMark;
+        ITextBox txtFav;
+        IButton btnFavMark, btnFavHere;
+        IList lstFav;
+        IStaticText lblFav;
 
-        /// <summary>Where the Tracker and XP pages are among the window's tabs: Main, Quests, Tracker, XP, Options.</summary>
-        public const int TrackerPage = 2, XpPage = 3;
+        /// <summary>Where the Main, Tracker and XP pages are among the window's tabs: Main, Quests, Tracker, XP, Options.</summary>
+        public const int MainPage = 0, TrackerPage = 2, XpPage = 3;
+        /// <summary>Where Favorites is among the Main page's own tabs: Find, Favorites.</summary>
+        public const int FavPage = 1;
         /// <summary>Rows with something to do (a timer that ran out, a kill task that is complete) are light green.</summary>
         static readonly System.Drawing.Color GoodColor = System.Drawing.Color.FromArgb(125, 240, 125);
         // a row's button (Restart, Hand in): gold, to tell it from the row's words
         static readonly System.Drawing.Color GoColor = System.Drawing.Color.FromArgb(255, 208, 72);
 
         bool loading;                       // we're setting controls ourselves: ignore their change events
-        string shownTarget, shownDistance, shownSize, shownQuest, shownQuestStep, shownQuestStep2, shownTrackLine, shownXpLine;
+        string shownTarget, shownDistance, shownSize, shownQuest, shownQuestStep, shownQuestStep2, shownTrackLine, shownXpLine, shownFavLine;
         List<XpRow> shownXp;                // what the XP list was last filled from
+        List<FavRow> shownFav;              // what the Favorites list was last filled from
         List<SearchHit> shownResults;
         List<QuestHit> shownQuests;
         bool shownYards;
@@ -58,7 +68,7 @@ namespace WaypointMarker
         readonly List<int>[] shownTrackTone = { new List<int>(), new List<int>(), new List<int>() };   // each row's color, as last set
         readonly List<string>[] shownTrackAct = { new List<string>(), new List<string>(), new List<string>() };   // each row's button, as last written
         readonly List<string>[] shownTrackName = { new List<string>(), new List<string>(), new List<string>() };  // each row's name, as last written
-        int polledTop = -2, polledInner = -2;
+        int polledTop = -2, polledInner = -2, polledMark = -2;
 
         /// <summary>Returns null (and logs why) if the window can't be made. The plugin still works by commands.</summary>
         public static MainView TryCreate(PluginHost host, Engine engine, ErrorSink log)
@@ -109,6 +119,7 @@ namespace WaypointMarker
             // filled. A view system that won't hand one over costs that saving, not the window.
             try { nbMain = (INotebook)view["nbMain"]; } catch (Exception ex) { log(ex); }
             try { nbTrack = (INotebook)view["nbTrack"]; } catch (Exception ex) { log(ex); }
+            try { nbMark = (INotebook)view["nbMark"]; } catch (Exception ex) { log(ex); }
             txtTrack = (ITextBox)view["txtTrack"];
             btnTrackRefresh = (IButton)view["btnTrackRefresh"];
             lblTrack = (IStaticText)view["lblTrack"];
@@ -119,6 +130,11 @@ namespace WaypointMarker
             lstXp = (IList)view["lstXp"];
             btnXpRefresh = (IButton)view["btnXpRefresh"];
             lblXp = (IStaticText)view["lblXp"];
+            txtFav = (ITextBox)view["txtFav"];
+            btnFavMark = (IButton)view["btnFavMark"];
+            btnFavHere = (IButton)view["btnFavHere"];
+            lstFav = (IList)view["lstFav"];
+            lblFav = (IStaticText)view["lblFav"];
 
             loading = true;
             foreach (string s in IconNames) cmbIcon.Add(s);
@@ -151,8 +167,14 @@ namespace WaypointMarker
             // the XP list goes by the same quest list: its Refresh is the tracker's
             btnXpRefresh.Hit += delegate { Run("tracker refresh"); };
             lstXp.Click += delegate(object s, int row, int col) { OnXpClick(row, col); };
+            // Favorites: only the two buttons save. The box's "End" is not listened to: Virindi's box says it
+            // whenever it loses the keyboard, so a click on Save here, or anywhere else, would save as well.
+            btnFavMark.Hit += delegate { DoFavSave(false); };
+            btnFavHere.Hit += delegate { DoFavSave(true); };
+            lstFav.Click += delegate(object s, int row, int col) { OnFavClick(row, col); };
             if (nbMain != null) nbMain.Change += delegate { Refresh(false); };
             if (nbTrack != null) nbTrack.Change += delegate { Refresh(false); };
+            if (nbMark != null) nbMark.Change += delegate { Refresh(false); };
 
             chkIcon.Change += delegate(object s, MVCheckBoxChangeEventArgs e) { Set(delegate { engine.Settings.ShowIcon = e.Checked; }); };
             chkDiamond.Change += delegate(object s, MVCheckBoxChangeEventArgs e) { Set(delegate { engine.Settings.ShowDiamond = e.Checked; }); };
@@ -229,6 +251,23 @@ namespace WaypointMarker
             catch (Exception ex) { log(ex); }
         }
 
+        /// <summary>Save mark and Save here: the place is kept under the name in the box, and the box is emptied when it was.</summary>
+        void DoFavSave(bool here)
+        {
+            try
+            {
+                if (engine.FavSave(txtFav.Text, here)) txtFav.Text = "";
+            }
+            catch (Exception ex) { log(ex); }
+        }
+
+        void OnFavClick(int row, int col)
+        {
+            // the engine knows whether that cell is the row's button (Forget, then Sure?) or just the row
+            try { engine.FavClick(row, col); }
+            catch (Exception ex) { log(ex); }
+        }
+
         /// <summary>The Timed and KillTask lists have a fourth column for a row's button; the Once list has none.</summary>
         static bool HasGo(int tab) { return tab < 2; }
 
@@ -247,10 +286,11 @@ namespace WaypointMarker
         public void Poll()
         {
             if (view == null) return;
-            int top = Tab(nbMain), inner = Tab(nbTrack);
-            if (top == polledTop && inner == polledInner) return;
+            int top = Tab(nbMain), inner = Tab(nbTrack), mark = Tab(nbMark);
+            if (top == polledTop && inner == polledInner && mark == polledMark) return;
             polledTop = top;
             polledInner = inner;
+            polledMark = mark;
             Refresh(false);
         }
 
@@ -361,6 +401,47 @@ namespace WaypointMarker
             shownXp = rows;
         }
 
+        /// <summary>
+        /// The Favorites list: filled anew when it has more rows than before, or fewer; else only the cells whose
+        /// words changed are written (a distance, as you walk; a button, when it asks "Sure?"). The engine hands
+        /// over a new list whenever anything in it changed.
+        /// </summary>
+        void PaintFav()
+        {
+            List<FavRow> rows = engine.FavRows;
+            if (ReferenceEquals(shownFav, rows)) return;
+            if (shownFav != null && shownFav.Count == rows.Count)
+            {
+                for (int i = 0; i < rows.Count; i++)
+                {
+                    FavRow r = rows[i], old = shownFav[i];
+                    IListRow row = lstFav[i];
+                    if (old.Name != r.Name) row[0][0] = r.Name;
+                    if (old.Where != r.Where) row[1][0] = r.Where;
+                    if (old.Distance != r.Distance) row[2][0] = r.Distance;
+                    if (old.Action != r.Action) Button(row, r.Action);
+                }
+            }
+            else
+            {
+                int scroll = 0;
+                if (shownFav != null)
+                    try { scroll = lstFav.ScrollPosition; } catch { }
+                lstFav.Clear();
+                foreach (FavRow r in rows)
+                {
+                    IListRow row = lstFav.AddRow();
+                    row[0][0] = r.Name;
+                    row[1][0] = r.Where;
+                    row[2][0] = r.Distance;
+                    Button(row, r.Action);
+                }
+                if (scroll > 0)
+                    try { lstFav.ScrollPosition = scroll; } catch { }
+            }
+            shownFav = rows;
+        }
+
         /// <summary>A row's button: a word in the last column, in the color of things to click.</summary>
         static void Button(IListRow row, string words)
         {
@@ -467,6 +548,13 @@ namespace WaypointMarker
                 engine.XpWatch(xp);
                 if (everything || shownXpLine != engine.XpLine) lblXp.Text = shownXpLine = engine.XpLine;
                 if (xp) PaintXp();
+
+                // The Favorites list, likewise: kept up to date (the distances, as you walk) only while it is open.
+                int mark = Tab(nbMark);
+                bool fav = (top < 0 || top == MainPage) && (mark < 0 || mark == FavPage);
+                engine.FavWatch(fav);
+                if (everything || shownFavLine != engine.FavLine) lblFav.Text = shownFavLine = engine.FavLine;
+                if (fav) PaintFav();
             }
             catch (Exception ex) { log(ex); }
             finally { loading = false; }

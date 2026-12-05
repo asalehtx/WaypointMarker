@@ -24,8 +24,15 @@
 #                                  or a diamond alone, for every kind of step and over the whole real table;
 #                                  since 1.12 what a level takes, the level a quest is for, the color of its !,
 #                                  and the icons over the NPCs around you: who may take what, what is waited
-#                                  for, each NPC's own place, /wp npcs, a game that won't say
-#    WindowTests.cs                the window's sizes and text fitted to them; res/mainView.xml held to both
+#                                  for, each NPC's own place, /wp npcs, a game that won't say; since 1.14 a quest
+#                                  that one of them hands out: which line of chat hands it over, the ! that goes
+#                                  and when it shows again, the quest that starts or the list that is offered,
+#                                  the quest you follow, /wp autostart, and every such talk of the real table;
+#                                  since 1.15 the quest shown in chat with a link that starts it, off as it
+#                                  comes, and what a reward pays in experience at your level
+#    WindowTests.cs                the window's sizes and text fitted to them; res/mainView.xml held to both;
+#                                  since 1.15 the Favorites list: Save mark, Save here, a click, Forget and its
+#                                  question, the file shared with /wp save, a second game window
 #    TrackerTests.cs               the quest tracker: reading /myquests lines, the three tabs, search, timers, kill
 #                                  lines, Refresh (one /myquests per click, nothing with the switch off), the
 #                                  character's file; and since 1.7 sets of marks, the flag rows at the head of the
@@ -47,7 +54,10 @@
 #                                  diamonds as Decal objects (made, put away, used again, stale, not to be made);
 #                                  since 1.12 the icons over NPCs from Decal's lists of NPCs, vendors and the pack;
 #                                  since 1.13 the XP tab: its list from the table in the DLL, the level and the pack
-#                                  as Decal has them, its Refresh, Go, the stars, two characters, and no window
+#                                  as Decal has them, its Refresh, Go, the stars, two characters, and no window;
+#                                  since 1.14 an NPC's own words in chat starting its quest, and /wp autostart;
+#                                  since 1.15 the quest shown with its link, a settings file from 1.14, and the
+#                                  Favorites tab through the real window code: the box, the buttons, the list
 # 4. check_plugin.py               the built DLL itself: runtime, references, every Decal / VVS / framework call it
 #                                  makes resolved in the real DLLs (Decal.Adapter 2.9.7.5 and 2.9.8.3), the short
 #                                  list of Decal's actions it may use (writing to chat, and /myquests typed for you),

@@ -192,6 +192,7 @@ public static class DecalSim
         RoutesSession();
         QuestsSession();
         WindowSession();
+        FavoritesSession();
         TrackerSession();
         XpSession();
         SettingsFileCannotBeWritten();
@@ -1609,7 +1610,7 @@ public static class DecalSim
             Frames(1200);
             Chat.Clear();
             core.Type("/wp status");
-            Check("status counts them, says the quest list hasn't been read, and what Decal shows", Said("[WP] NPCs around you: 3, 1 with a quest for you (!), 0 waiting for you (?). Your quest list hasn't been read yet")
+            Check("status counts them, says the quest list hasn't been read, and what Decal shows", Said("[WP] NPCs around you: 3, 1 with a quest for you (!), 0 waiting for you (?). A quest one of them hands you is shown in chat with a link that starts it (/wp autostart on starts it for you). Your quest list hasn't been read yet")
                 && Said("[WP] NPC icons: 1 showing."), AllChat);
 
             // a marker of your own at the same time; and her own quest followed: one icon over her, the marker's
@@ -1653,6 +1654,95 @@ public static class DecalSim
             core.Type("/wp clear");
             Frames(1200);
             Check("the quest dropped, nothing marked: her own ! alone again", Kinds() == "pic:bang", Kinds());
+
+            // 1.15: she hands her task out: it is shown in chat, and a click on its name starts it. (1.14 started
+            // it there and then; /wp autostart on still does.)
+            {
+                const string herWords = "Mariabella Varanese tells you, \"So, you wish to prove your hunting prowess? Well then.\"\n";
+                const string herTask = ">Polar Ursuin kill task (Mariabella Varanese)</Tell>. Level 50+. XP: 22,500,000. Also: a title; Polar Ursuin Pounder Plaque. Again after 20 hours."
+                    + " Step 2 of 3: Kill 25 Polar Ursuin. Click the name to start it.";
+                int before = core.Actions.Parsed.Count;
+                Chat.Clear();
+                Check("what an NPC says is the game's line to show", !core.GameSays(herWords));
+                Frames(300);
+                string shown = Chat.Count > 0 ? Chat[0] : "";
+                Check("she hands her task out: chat shows the quest, its name a link, with what it pays, and says how to have such quests start by themselves", Chat.Count == 1
+                    && shown.StartsWith("[WP] Mariabella Varanese gave you a quest: <Tell:IIDString:" + Engine.LinkId + ":R", StringComparison.Ordinal)
+                    && shown.EndsWith(herTask + " /wp autostart on: quests start by themselves.", StringComparison.Ordinal), AllChat);
+                Check("...nothing starts and nothing is marked; her ! is gone; nothing went to the server", D3D.Live.Count == 0 && Window.Label("lblQuest").Text == "No quest"
+                    && Window.Label("lblQuestStep").Text == "" && Window.Label("lblTarget").Text == "No waypoint" && core.Actions.Parsed.Count == before, Kinds() + " / " + Window.Label("lblQuest").Text);
+                int from = shown.IndexOf(":R", StringComparison.Ordinal), to = from < 0 ? -1 : shown.IndexOf('>', from);
+                string payload = to > from && from >= 0 ? shown.Substring(from + 1, to - from - 1) : "none";
+                Chat.Clear();
+                Check("a click on the quest's name in chat is the plugin's to take", core.ClickLink(Engine.LinkId, payload), payload);
+                Frames(300);
+                Check("...it starts the quest at its second step: chat has the quest as ever, the marker is the step's (a diamond: something to kill), the window has the step",
+                    Chat.Count >= 5 && Chat[0].StartsWith("[WP] Quest: Polar Ursuin kill task (Mariabella Varanese). ", StringComparison.Ordinal) && Said("[WP] Step 2 of 3: Kill 25 Polar Ursuin. Around ")
+                    && Kinds() == "arrow,edge,edge,pic:diamond,text,text" && Name() != null && Name().Text == "Kill 25 Polar Ursuin"
+                    && Window.Label("lblQuestStep").Text == "2 of 3: Kill 25 Polar Ursuin" && core.Actions.Parsed.Count == before, AllChat + " / " + Kinds() + " / " + Window.Label("lblQuestStep").Text);
+                core.Type("/wp quest clear");
+                core.Type("/wp clear");
+                Frames(1300);
+                Check("the quest dropped: still no ! over her, she has handed it out", D3D.Live.Count == 0, Kinds());
+                core.CharacterFilter.LogOut();
+                core.CharacterFilter.Login();
+                Frames(1500);
+                Check("logged in again: her ! is back", Kinds() == "pic:bang", Kinds());
+
+                // /wp autostart on: the way 1.14 came
+                Chat.Clear();
+                Check("the switch is a command of the plugin's", core.Type("/wp autostart on"));
+                Check("/wp autostart on", Chat.Count == 1 && Chat[0] == "[WP] A quest that an NPC with a ! hands you starts by itself: the marker goes to its next step.", AllChat);
+                Chat.Clear();
+                core.GameSays(herWords);
+                Frames(300);
+                Check("on: her task starts at its second step, and chat says who gave it and how to switch that off",
+                    Chat.Count >= 6 && Chat[0] == "[WP] Mariabella Varanese gave you a quest. /wp autostart off: quests wait until you start them."
+                    && Chat[1].StartsWith("[WP] Quest: Polar Ursuin kill task (Mariabella Varanese). ", StringComparison.Ordinal) && Said("[WP] Step 2 of 3: Kill 25 Polar Ursuin. Around ")
+                    && Kinds() == "arrow,edge,edge,pic:diamond,text,text" && Window.Label("lblQuestStep").Text == "2 of 3: Kill 25 Polar Ursuin" && core.Actions.Parsed.Count == before,
+                    AllChat + " / " + Kinds());
+                core.Type("/wp quest clear");
+                core.Type("/wp clear");
+                Frames(2500);
+                string kept = Path.Combine(dataDir, "YourServer_YourQuestsCharacter.ini");
+                Check("the switch is in the settings file, under a key of its own", File.Exists(kept) && File.ReadAllText(kept).Contains("AutoStartQuests=true")
+                    && !File.ReadAllText(kept).Contains("AutoStart="), File.Exists(kept) ? File.ReadAllText(kept) : "no file");
+                core.CharacterFilter.LogOut();
+                core.CharacterFilter.Login();
+                Frames(1500);
+                Chat.Clear();
+                core.GameSays(herWords);
+                Frames(300);
+                Check("...and still on after a relog", Chat.Count >= 6 && Chat[0].StartsWith("[WP] Mariabella Varanese gave you a quest. ", StringComparison.Ordinal)
+                    && Window.Label("lblQuestStep").Text == "2 of 3: Kill 25 Polar Ursuin", AllChat);
+                core.Type("/wp quest clear");
+                core.Type("/wp clear");
+                core.Type("/wp autostart off");
+                Check("/wp autostart off", LastChat == "[WP] A quest that an NPC with a ! hands you is shown in chat with what it pays: click its name to start it.", LastChat);
+                Frames(2500);
+                Check("...kept as well", File.ReadAllText(kept).Contains("AutoStartQuests=false"), File.ReadAllText(kept));
+
+                // a settings file from 1.14, which wrote "AutoStart=true" into every one of them: nobody chose that
+                core.CharacterFilter.LogOut();
+                File.WriteAllText(kept, File.ReadAllText(kept).Replace("AutoStartQuests=false", "AutoStart=true"));
+                core.CharacterFilter.Login();
+                Frames(1500);
+                Chat.Clear();
+                core.GameSays(herWords);
+                Frames(300);
+                Check("a settings file with the line 1.14 left in it: not read, so her quest is shown and not started", Chat.Count == 1
+                    && Chat[0].StartsWith("[WP] Mariabella Varanese gave you a quest: <Tell:IIDString:", StringComparison.Ordinal) && Window.Label("lblQuestStep").Text == "" && D3D.Live.Count == 0, AllChat);
+                core.Type("/wp size 110");
+                core.Type("/wp size 100");
+                Frames(2500);
+                Check("...and the next time the settings are written, that line is gone", File.ReadAllText(kept).Contains("AutoStartQuests=false") && !File.ReadAllText(kept).Contains("AutoStart="),
+                    File.ReadAllText(kept));
+                core.CharacterFilter.LogOut();
+                core.CharacterFilter.Login();
+                Frames(1500);
+                Check("(logged in again: her ! alone, nothing sent in all of this)", Kinds() == "pic:bang" && core.Actions.Parsed.Count == before, Kinds());
+                Chat.Clear();
+            }
 
             // an icon's 3D object goes bad; a picture that won't load
             mark = Pic("bang");
@@ -1845,7 +1935,7 @@ public static class DecalSim
         core.CharacterFilter.Login();
         Frames(300);
         FakeView w = Window;
-        Check("the window is there, with every control the layout names", w != null && !w.IsDisposed && w.Controls == 49, w == null ? "none" : w.Controls.ToString());
+        Check("the window is there, with every control the layout names", w != null && !w.IsDisposed && w.Controls == 56, w == null ? "none" : w.Controls.ToString());
         if (w == null) return;
         Check("its tabs", string.Join(", ", w.Book("nbMain").Labels.ToArray()) == "Main, Quests, Tracker, XP, Options" && w.Book("nbMain").ActiveTab == 0);
         Check("nothing marked: the Main tab says so", w.Label("lblTarget").Text == "No waypoint" && w.Label("lblDistance").Text == "");
@@ -1940,6 +2030,254 @@ public static class DecalSim
         Check("the window goes with the plugin", w.IsDisposed);
         Check("nothing went wrong on the way", !File.Exists(errors) || new FileInfo(errors).Length == errorBytes,
             File.Exists(errors) ? File.ReadAllText(errors).Substring((int)errorBytes) : "");
+    }
+
+    // ============================================================================================
+    /// <summary>
+    /// The Favorites tab through the real plugin and the real window code (1.15): the box for a name, Save mark
+    /// and Save here, the list and its Forget, the server's file of saved places, a second character, and what
+    /// goes to the server in all of it: nothing.
+    /// </summary>
+    static void FavoritesSession()
+    {
+        section = "favorites";
+        string errors = Path.Combine(dataDir, "errors.txt");
+        long errorBytes = File.Exists(errors) ? new FileInfo(errors).Length : 0;
+        string file = Path.Combine(dataDir, "YourOtherServer_places.txt");
+        try
+        {
+            NewPlugin();
+            core.CharacterFilter.FakeName = "YourFavoritesCharacter";
+            core.CharacterFilter.FakeServer = "YourOtherServer";
+            plugin.TestStartup();
+            AcPos here = new AcPos(0xBC9E0019, EmilyX, EmilyY - 60, EmilyZ);
+            StandAt(here);
+            core.CharacterFilter.Login();
+            Frames(300);
+            FakeView w = Window;
+            Check("the window is there", w != null && !w.IsDisposed);
+            if (w == null) return;
+            FakeNotebook top = w.Book("nbMain"), marks = w.Book("nbMark");
+            FakeList favs = w.List("lstFav");
+            FakeTextBox box = w.Edit("txtFav");
+            FakeStaticText line = w.Label("lblFav");
+            Check("the Main page has two tabs of its own, Find in front", string.Join(", ", marks.Labels.ToArray()) == "Find, Favorites" && marks.ActiveTab == 0 && top.ActiveTab == 0);
+            Check("the favorites list has its four columns; it is empty, and nothing was put into it while its tab is closed", favs.ColCount == 4 && favs.ColumnWidths[0] == WindowLayout.ColFav
+                && favs.ColumnWidths[1] == WindowLayout.ColFavWhere && favs.ColumnWidths[2] == WindowLayout.ColFavDist && favs.ColumnWidths[3] == WindowLayout.ColFavGo
+                && favs.RowCount == 0 && favs.Added == 0 && favs.Clears == 0, favs.ColCount + " columns, " + favs.Added + " added");
+            Check("the line under it says how to get a favorite; the two buttons", line.Text == Engine.FavNone && w.Button("btnFavMark").Text == "Save mark" && w.Button("btnFavHere").Text == "Save here",
+                line.Text);
+            Check("Find is open: the search box and its list show, Favorites doesn't; the marked spot's lines and the mark buttons are over both", w.List("lstResults").Showing
+                && w.Edit("txtFind").Showing && !favs.Showing && !box.Showing && w.Label("lblTarget").Showing && w.Button("btnHere").Showing);
+            marks.Open("Favorites");
+            Check("Favorites opened: the other way round", favs.Showing && box.Showing && line.Showing && !w.List("lstResults").Showing && !w.Edit("txtFind").Showing
+                && w.Label("lblTarget").Showing && w.Button("btnHere").Showing);
+
+            // ---- Save here
+            Chat.Clear();
+            box.Type("Hunting Spot by the Bridge");
+            Check("typing a name does nothing yet", favs.RowCount == 0 && !File.Exists(file));
+            w.Button("btnFavHere").Press();
+            Check("Save here keeps the spot you stand on under the name in the box: a row with the name, where it is, how far, and Forget in the buttons' color", favs.RowCount == 1
+                && favs.Line(0) == "Hunting Spot by the Bridge | " + here.MapText + " | 0 m [Forget]" && Gold(favs, 0), favs.RowCount > 0 ? favs.Line(0) : "no rows");
+            Check("...the box is emptied, the line says what was kept, nothing is said in chat, nothing is marked", box.Text == ""
+                && line.Text == "Saved \"Hunting Spot by the Bridge\": the spot you stand on." && Chat.Count == 0 && w.Label("lblTarget").Text == "No waypoint" && D3D.Live.Count == 0, line.Text + " " + AllChat);
+            Check("...and it is in this server's file of saved places", File.Exists(file) && File.ReadAllText(file).Contains("Hunting Spot by the Bridge\tBC9E0019\t"),
+                File.Exists(file) ? File.ReadAllText(file) : "no file");
+            w.Button("btnFavHere").Press();
+            Check("Save here with an empty box: asks for a name", favs.RowCount == 1 && line.Text == "Type a name for this spot first.", line.Text);
+            box.Type("Nothing yet");
+            w.Button("btnFavMark").Press();
+            Check("Save mark with nothing marked: says so, and the box keeps what you typed", favs.RowCount == 1 && box.Text == "Nothing yet"
+                && line.Text == "Nothing is marked. Save here keeps the spot you stand on.", line.Text);
+
+            // ---- Save mark, and Enter
+            core.Type("/wp Emily Yarow");
+            Frames(300);
+            box.Type("Emily");
+            box.Enter();
+            Check("Enter in the box saves nothing: only the buttons do (a box that loses the keyboard says the same as one where Enter was pressed)", favs.RowCount == 1 && box.Text == "Emily",
+                favs.RowCount + " rows, box: " + box.Text);
+            box.Type("Emily");
+            w.Edit("txtFind").Type("");
+            Check("...nor a click into another box", favs.RowCount == 1 && box.Text == "Emily");
+            w.Button("btnFavMark").Press();
+            Check("Save mark: the marked place is kept under the name in the box", favs.RowCount == 2 && favs.Line(1) == "Emily | 24.9N 48.5E | 60 m [Forget]"
+                && box.Text == "" && line.Text == "Saved \"Emily\": the marked spot.", (favs.RowCount > 1 ? favs.Line(1) : "one row") + " / " + line.Text);
+            box.Type("Right here");
+            w.Button("btnFavHere").Press();
+            Check("with something marked, Save here still keeps the spot you stand on, under the name in the box: one row more, and it is 0 m away", favs.RowCount == 3
+                && favs.Line(2) == "Right here | " + here.MapText + " | 0 m [Forget]" && box.Text == "" && line.Text == "Saved \"Right here\": the spot you stand on.",
+                (favs.RowCount > 2 ? favs.Line(2) : "two rows") + " / " + line.Text);
+            favs.ClickRow(2, Engine.FavGoColumn);
+            favs.ClickRow(2, Engine.FavGoColumn);
+            Check("(that one forgotten again)", favs.RowCount == 2 && line.Text == "Forgot \"Right here\".", line.Text);
+            w.Button("btnFavMark").Press();
+            Check("Save mark with an empty box: the marked place under the name it has", favs.RowCount == 3 && favs.Line(2) == "Emily Yarow | 24.9N 48.5E | 60 m [Forget]"
+                && line.Text == "Saved \"Emily Yarow\": the marked spot.", (favs.RowCount > 2 ? favs.Line(2) : "two rows") + " / " + line.Text);
+            Check("the marker stayed on what was marked", w.Label("lblTarget").Text == "Emily Yarow (Augmentation Trainer)" && w.Label("lblDistance").Text.StartsWith("60 m", StringComparison.Ordinal),
+                w.Label("lblTarget").Text);
+
+            // ---- the distances follow you, a cell at a time
+            int clears = favs.Clears, nameSets = favs.Rows[1].Cells[0].Sets, distSets = favs.Rows[1].Cells[2].Sets, buttonSets = favs.Rows[1].Cells[3].Sets;
+            StandAt(0xBC9E0019, EmilyX, EmilyY - 30, EmilyZ);
+            Frames(1200);
+            Check("you walk: the distances follow within a second", favs.Rows[0].Cells[2].Text == "30 m" && favs.Rows[1].Cells[2].Text == "30 m" && favs.Rows[2].Cells[2].Text == "30 m", favs.Line(0));
+            Check("...written cell by cell: the list isn't emptied, and names and buttons aren't written again", favs.Clears == clears && favs.Rows[1].Cells[0].Sets == nameSets
+                && favs.Rows[1].Cells[2].Sets == distSets + 1 && favs.Rows[1].Cells[3].Sets == buttonSets, (favs.Clears - clears) + " " + (favs.Rows[1].Cells[2].Sets - distSets));
+            Frames(2500);
+            Check("you stand still: nothing is written", favs.Rows[1].Cells[2].Sets == distSets + 1 && favs.Clears == clears);
+
+            // ---- a click on a row marks it
+            w.Button("btnClear").Press();
+            Frames(200);
+            Chat.Clear();
+            favs.ClickRow(0, 0);
+            Frames(300);
+            Check("a click on a row marks it: the lines over the tabs have it, the marker is up, and chat says so like for any mark", w.Label("lblTarget").Text == "Hunting Spot by the Bridge"
+                && w.Label("lblDistance").Text.StartsWith("30 m", StringComparison.Ordinal) && Kinds().Length > 0 && Said("[WP] Marked Hunting Spot by the Bridge"), w.Label("lblTarget").Text + " / " + AllChat);
+
+            // ---- Forget asks first
+            int whereBefore = favs.Rows[1].Cells[1].Sets, distBefore = favs.Rows[1].Cells[2].Sets;
+            favs.ClickRow(1, Engine.FavGoColumn);
+            Check("a click on Forget asks first: the button says Sure?, in the same color; the line says what a second click does; nothing is forgotten", favs.RowCount == 3
+                && favs.Line(1) == "Emily | 24.9N 48.5E | 30 m [Sure?]" && Gold(favs, 1) && favs.Line(0).EndsWith("[Forget]", StringComparison.Ordinal)
+                && line.Text == "Click Sure? to forget \"Emily\". A click anywhere else keeps it." && File.ReadAllText(file).Contains("Emily\t"), favs.Line(1) + " / " + line.Text);
+            Check("...only that button was written: not the name, the place or the distance beside it", favs.Rows[1].Cells[3].Sets > buttonSets && favs.Rows[1].Cells[0].Sets == nameSets
+                && favs.Rows[1].Cells[1].Sets == whereBefore && favs.Rows[1].Cells[2].Sets == distBefore && favs.Clears == clears);
+            favs.ClickRow(2, 1);
+            Frames(300);
+            Check("a click on another row instead: that one is marked, and the question is off", favs.RowCount == 3 && favs.Line(1).EndsWith("[Forget]", StringComparison.Ordinal)
+                && w.Label("lblTarget").Text == "Emily Yarow" && File.ReadAllText(file).Contains("Emily\t"), favs.Line(1) + " / " + w.Label("lblTarget").Text);
+            favs.ClickRow(1, Engine.FavGoColumn);
+            favs.ClickRow(1, Engine.FavGoColumn);
+            Check("Forget, then Sure?: the row is gone, from the list and from the file", favs.RowCount == 2 && favs.Line(1).StartsWith("Emily Yarow | ", StringComparison.Ordinal)
+                && line.Text == "Forgot \"Emily\"." && !File.ReadAllText(file).Contains("Emily\t") && File.ReadAllText(file).Contains("Emily Yarow\t"), line.Text);
+
+            // ---- the same name again: the row is written anew where it changed, a cell at a time
+            AcPos there = new AcPos(0xBC9E0019, EmilyX + 80, EmilyY - 30, EmilyZ);
+            StandAt(there);
+            Frames(1200);
+            clears = favs.Clears;
+            nameSets = favs.Rows[0].Cells[0].Sets;
+            int whereSets = favs.Rows[0].Cells[1].Sets, otherSets = favs.Rows[1].Cells[0].Sets + favs.Rows[1].Cells[1].Sets;
+            box.Type("HUNTING SPOT by the bridge");
+            w.Button("btnFavHere").Press();
+            Check("the same name again in other capitals, from somewhere else: no second row; the one row has the new name, the new place and the new distance", favs.RowCount == 2
+                && here.MapText != there.MapText && favs.Line(0) == "HUNTING SPOT by the bridge | " + there.MapText + " | 0 m [Forget]"
+                && line.Text == "Updated \"HUNTING SPOT by the bridge\": the spot you stand on." && box.Text == "", favs.Line(0) + " / " + line.Text);
+            Check("...written where it changed: the list isn't emptied, and the other row's name and place are not written again", favs.Clears == clears
+                && favs.Rows[0].Cells[0].Sets == nameSets + 1 && favs.Rows[0].Cells[1].Sets == whereSets + 1
+                && favs.Rows[1].Cells[0].Sets + favs.Rows[1].Cells[1].Sets == otherSets, (favs.Rows[0].Cells[0].Sets - nameSets) + " " + (favs.Rows[0].Cells[1].Sets - whereSets));
+            StandAt(here);
+            box.Type("Hunting Spot by the Bridge");
+            w.Button("btnFavHere").Press();
+            Check("(and back: the name and the place it had)", favs.RowCount == 2 && favs.Line(0) == "Hunting Spot by the Bridge | " + here.MapText + " | 0 m [Forget]", favs.Line(0));
+
+            // ---- the same places as the commands have; a list nobody looks at isn't filled
+            Chat.Clear();
+            core.Type("/wp places");
+            Check("/wp places has them", Chat.Count == 1 && Chat[0].StartsWith("[WP] Saved places: ", StringComparison.Ordinal) && Chat[0].Contains(">Hunting Spot by the Bridge</Tell>")
+                && Chat[0].Contains(">Emily Yarow</Tell>"), AllChat);
+            core.Type("/wp favorites");
+            Check("/wp favorites says the same", Chat.Count == 2 && Chat[1] == Chat[0], AllChat);
+            marks.Open("Find");
+            int added = favs.Added;
+            core.Type("/wp save Second look");
+            Frames(1200);
+            Check("Find open: a place saved by command is not put into a list nobody looks at", favs.RowCount == 2 && favs.Added == added);
+            marks.Open("Favorites");
+            Check("...Favorites opened again: there it is, and the line says how many there are", favs.RowCount == 3 && favs.Line(2).StartsWith("Second look | ", StringComparison.Ordinal)
+                && line.Text == "3 favorites, shared by your characters on this server. Click one to mark it.", line.Text);
+            top.Open("Quests");
+            added = favs.Added;
+            core.Type("/wp forget second look");
+            Frames(1200);
+            Check("another page of the window open: the list is left as it was", favs.RowCount == 3 && favs.Added == added);
+            top.Open("Main");
+            Check("...back on Main, with Favorites still its open tab: up to date", favs.RowCount == 2 && marks.ActiveTab == 1);
+            favs.ScrollPosition = 1;
+            core.Type("/wp save Third look");
+            Check("a place saved by command while you look at the list: there at once", favs.RowCount == 3 && favs.Line(2).StartsWith("Third look | ", StringComparison.Ordinal));
+            Check("...a row more: the list is filled anew, and stays scrolled to where it was", favs.ScrollPosition == 1 && Gold(favs, 2));
+            core.Type("/wp forget third look");
+            Check("...and one forgotten by command: gone at once, the list still scrolled to where it was", favs.RowCount == 2 && favs.ScrollPosition == 1);
+            favs.ScrollPosition = 0;
+
+            // ---- a view system that doesn't say when a tab is opened, or can't say which one is open
+            marks.Mute = true;
+            top.Mute = true;
+            marks.Open("Find");
+            Frames(300);
+            added = favs.Added;
+            core.Type("/wp save Quiet");
+            Frames(1200);
+            Check("a view system that doesn't say when a tab is opened: the plugin looks for itself, and leaves the list alone while Find is open", favs.RowCount == 2 && favs.Added == added);
+            marks.Open("Favorites");
+            Frames(300);
+            Check("...and fills it once Favorites is", favs.RowCount == 3);
+            marks.Mute = false;
+            top.Mute = false;
+            marks.Open("Find");
+            marks.Blind = true;
+            core.Type("/wp forget quiet");
+            Frames(300);
+            Check("one that can't say which tab is open: the list is kept up to date all the time", favs.RowCount == 2);
+            marks.Blind = false;
+            marks.Open("Favorites");
+            top.Blind = true;
+            core.Type("/wp save Unseen");
+            Frames(300);
+            Check("...nor which page of the window: the same", favs.RowCount == 3);
+            core.Type("/wp forget unseen");
+            top.Blind = false;
+            Frames(300);
+            Check("(two again)", favs.RowCount == 2);
+
+            // ---- another of your characters on this server; a character on another server
+            core.CharacterFilter.LogOut();
+            core.CharacterFilter.FakeName = "YourOtherCharacter";
+            core.CharacterFilter.Login();
+            Frames(1500);
+            Check("another of your characters on this server has the same favorites", favs.RowCount == 2 && favs.Line(0).StartsWith("Hunting Spot by the Bridge | ", StringComparison.Ordinal)
+                && favs.Line(1).StartsWith("Emily Yarow | ", StringComparison.Ordinal) && line.Text == "2 favorites, shared by your characters on this server. Click one to mark it.", line.Text);
+            core.CharacterFilter.LogOut();
+            core.CharacterFilter.FakeServer = "YourThirdServer";
+            core.CharacterFilter.Login();
+            Frames(1500);
+            Check("a character on another server has that server's: none", favs.RowCount == 0 && line.Text == Engine.FavNone, line.Text);
+            Check("in all of it nothing was sent to the server", core.Actions.Parsed.Count == 0, core.Actions.Parsed.Count.ToString());
+            plugin.TestShutdown();
+            Check("the window goes with the plugin", w.IsDisposed);
+            Check("nothing went wrong on the way", !File.Exists(errors) || new FileInfo(errors).Length == errorBytes, File.Exists(errors) ? File.ReadAllText(errors).Substring((int)errorBytes) : "");
+
+            // ---- a view system that won't hand over the Main page's notebook: the window is made all the same,
+            // and the list is kept filled, since there is no telling whether its tab is open
+            ViewSystemSelector.Withheld.Add("nbMark");
+            NewPlugin();
+            core.CharacterFilter.FakeName = "YourFavoritesCharacter";
+            core.CharacterFilter.FakeServer = "YourOtherServer";
+            plugin.TestStartup();
+            ViewSystemSelector.Withheld.Clear();
+            StandAt(here);
+            core.CharacterFilter.Login();
+            Frames(1500);
+            FakeView bare = Window;
+            Check("no notebook to ask on the Main page: the window is there, with the favorites in their list", bare != null && !bare.IsDisposed
+                && bare.List("lstFav").RowCount == 2 && bare.List("lstFav").Line(0) == "Hunting Spot by the Bridge | " + here.MapText + " | 0 m [Forget]",
+                bare == null ? "none" : bare.List("lstFav").RowCount + " rows: " + (bare.List("lstFav").RowCount > 0 ? bare.List("lstFav").Line(0) : ""));
+            if (bare != null)
+            {
+                bare.Edit("txtFav").Type("By the gate");
+                bare.Button("btnFavHere").Press();
+                Check("...and Save here works as ever", bare.List("lstFav").RowCount == 3 && bare.Edit("txtFav").Text == "");
+            }
+            plugin.TestShutdown();
+        }
+        finally { ViewSystemSelector.Withheld.Clear(); }
+        string logged = File.Exists(errors) ? File.ReadAllText(errors).Substring((int)errorBytes) : "";
+        string[] entries = logged.Split(new string[] { "  WaypointMarker " + Engine.Version + "  " }, StringSplitOptions.None);
+        Check("the only error on the way: the notebook that was withheld", entries.Length == 2 && entries[1].Contains("no control called nbMark"), logged);
     }
 
     // ============================================================================================

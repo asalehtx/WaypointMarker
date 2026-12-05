@@ -115,6 +115,7 @@ namespace MyClasses.MetaViewWrappers
         /// <summary>The player clicks the button.</summary>
         public void Press()
         {
+            FakeTextBox.Blur();
             if (Hit != null) Hit(this, EventArgs.Empty);
             if (Click != null) Click(this, null);
         }
@@ -143,7 +144,7 @@ namespace MyClasses.MetaViewWrappers
 
         internal void Start(bool value) { on = value; }
         /// <summary>The player clicks the box.</summary>
-        public void Tick() { Checked = !on; }
+        public void Tick() { FakeTextBox.Blur(); Checked = !on; }
     }
 
     sealed class FakeTextBox : FakeControl, ITextBox
@@ -167,18 +168,39 @@ namespace MyClasses.MetaViewWrappers
             }
         }
 
+        /// <summary>
+        /// The box the player is typing in. Like Virindi's box, this one says "End" when it loses the keyboard:
+        /// on Enter, and just as much on a click anywhere else (1.15: a button, a row, a tab, another box).
+        /// </summary>
+        public static FakeTextBox Focused;
+
+        /// <summary>The player clicks somewhere else: a box that had the keyboard says its editing has ended.</summary>
+        public static void Blur()
+        {
+            FakeTextBox was = Focused;
+            Focused = null;
+            if (was != null && was.End != null) was.End(was, new MVTextBoxEndEventArgs(0, true));
+        }
+
         /// <summary>The player types: the box says "changed" after every key.</summary>
         public void Type(string all)
         {
+            if (Focused != this)
+            {
+                Blur();
+                Focused = this;
+            }
             // from what is there to what is wanted, a key at a time: backspaces, then letters
             while (text.Length > 0 && !all.StartsWith(text, StringComparison.Ordinal)) Text = text.Substring(0, text.Length - 1);
             for (int i = text.Length; i < all.Length; i++) Text = all.Substring(0, i + 1);
         }
 
-        /// <summary>The player presses Enter in the box.</summary>
+        /// <summary>The player presses Enter in the box: it gives the keyboard back.</summary>
         public void Enter()
         {
-            if (End != null) End(this, new MVTextBoxEndEventArgs(0, true));
+            if (Focused != this) Blur();
+            Focused = this;
+            Blur();
         }
     }
 
@@ -247,6 +269,7 @@ namespace MyClasses.MetaViewWrappers
         /// <summary>The player clicks a tab, by its label.</summary>
         public void Open(string label)
         {
+            FakeTextBox.Blur();
             int i = Labels.IndexOf(label);
             if (i < 0) throw new ArgumentException("no tab called " + label);
             ActiveTab = i;
@@ -300,7 +323,7 @@ namespace MyClasses.MetaViewWrappers
         public int ScrollPosition { get { return scroll; } set { scroll = value; } }
 
         /// <summary>The player clicks a row.</summary>
-        public void ClickRow(int row, int col) { if (Click != null) Click(this, row, col); }
+        public void ClickRow(int row, int col) { FakeTextBox.Blur(); if (Click != null) Click(this, row, col); }
 
         /// <summary>
         /// A row as the player reads it: "name | status | detail", and where a list has a fourth column and the
@@ -479,6 +502,7 @@ namespace MyClasses.MetaViewWrappers
         {
             if (!IsDisposed) ViewSystemSelector.Disposed++;
             IsDisposed = true;
+            FakeTextBox.Focused = null;     // (a window that is gone has no box with the keyboard)
         }
     }
 }

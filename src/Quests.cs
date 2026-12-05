@@ -158,6 +158,70 @@ namespace WaypointMarker
             }
             return true;
         }
+
+        /// <summary>
+        /// 1.15: the experience in a reward, in figures for a character of this level, and the rest of the
+        /// reward apart from it. "15,000,000 xp; a title" is "15,000,000", and "a title" is the rest. A share of
+        /// a level is worked out the way the server does it (XpRules.At): "25% of a level in xp (at most
+        /// 164,500,000)" is "82,345,678 at level 126 (25% of a level, at most 164,500,000)"; with the level not
+        /// known (0) it stays "25% of a level, at most 164,500,000". "up to 5,000 xp" is "up to 5,000". Several
+        /// are joined by "and". bonus: percent on top of all quest experience, said after the figures it went
+        /// into (", +12% counted"). "" when the reward has no experience that is a number ("skill xp" is none).
+        /// </summary>
+        public static string XpWords(string reward, int level, int bonus, out string rest)
+        {
+            rest = "";
+            if (string.IsNullOrEmpty(reward)) return "";
+            CultureInfo inv = CultureInfo.InvariantCulture;
+            List<string> xp = new List<string>(), other = new List<string>();
+            bool counted = false;
+            foreach (string raw in reward.Split(';'))
+            {
+                string term = raw.Trim();
+                if (term.Length == 0) continue;
+                string words = null;
+                int share = term.IndexOf("% of a level in xp", StringComparison.Ordinal);
+                if (share > 0)
+                {
+                    string p = term.Substring(0, share);
+                    int cap = term.IndexOf("(at most ", share, StringComparison.Ordinal);
+                    double percent, most = 0;
+                    bool capped = cap >= 0 && Number(term.Substring(cap + 9).TrimEnd(')'), out most);
+                    if (double.TryParse(p, NumberStyles.AllowDecimalPoint, inv, out percent) && percent > 0 && (capped || cap < 0))
+                    {
+                        string what = p + "% of a level" + (capped ? ", at most " + Digits(most) : "");
+                        if (level < 1) words = what;
+                        else
+                        {
+                            XpBranch b = new XpBranch();
+                            b.Share = percent / 100.0;
+                            b.Most = (long)most;         // (0, no cap, where the reward names none)
+                            words = Digits(XpRules.At(b, level, bonus)) + " at level " + level.ToString(inv) + " (" + what + ")";
+                            counted = true;
+                        }
+                    }
+                }
+                else if (term.EndsWith(" xp", StringComparison.Ordinal))
+                {
+                    string figure = term.Substring(0, term.Length - 3);
+                    bool upTo = figure.StartsWith("up to ", StringComparison.Ordinal);
+                    if (upTo) figure = figure.Substring(6);
+                    double n;
+                    if (Number(figure, out n))
+                    {
+                        words = (upTo ? "up to " : "") + Digits(bonus > 0 ? Math.Round(n * (100 + bonus) / 100.0) : n);
+                        counted = true;
+                    }
+                }
+                if (words != null) xp.Add(words);
+                else other.Add(term);
+            }
+            rest = string.Join("; ", other.ToArray());
+            return string.Join(" and ", xp.ToArray()) + (counted && bonus > 0 ? ", +" + bonus.ToString(inv) + "% counted" : "");
+        }
+
+        /// <summary>82345678 as "82,345,678".</summary>
+        static string Digits(double n) { return ((long)n).ToString("N0", CultureInfo.InvariantCulture); }
     }
 
     /// <summary>One quest a quest flag belongs to.</summary>
