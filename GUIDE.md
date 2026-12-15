@@ -1,12 +1,13 @@
 # WaypointMarker guide
 
-The details behind [README.md](README.md): how quests, the quest tracker, the XP list, favorites, the marker and the routes work, what they go by, and where they stop.
+The details behind [README.md](README.md): how quests, the quest tracker, the XP list, favorites, the map, the marker and the routes work, what they go by, and where they stop.
 
 - [Quests, start to finish](#quests-start-to-finish)
 - [The quest tracker](#the-quest-tracker)
 - [The best experience for your level](#the-best-experience-for-your-level)
 - [Refresh, and the one thing this plugin sends](#refresh-and-the-one-thing-this-plugin-sends)
 - [Favorites](#favorites)
+- [The map](#the-map)
 - [How the marker behaves](#how-the-marker-behaves)
 - [The fast way](#the-fast-way)
 - [Dungeons](#dungeons)
@@ -514,6 +515,116 @@ Good to know:
 - A dungeon as such can't be kept: it has no single spot. Mark something inside it and keep that.
 - Nothing is sent for any of it. It reads where you stand and what is marked.
 
+## The map
+
+`/wp map`, or the Map button on the window's Main tab, opens a window of its own: "Waypoint Map". It shows the land, or the dungeon you are in, with your quests and your marks on it. Move it by its title, pull its corner to resize it. `/wp map` again closes it, and so does its own close button. Whether it was open is kept per character: it is closed at logoff and back at login.
+
+The map window needs Virindi View Service, because a picture that changes is something Decal's own windows can't show. Without it `/wp map` says so, and the rest of the plugin works as before.
+
+### Where the land comes from
+
+The plugin has no map inside it. It draws one from two of your game's own files:
+
+- `client_cell_1.dat` has the land (the kind of ground and the height of every corner of every 24 m square, the roads, where buildings stand) and the rooms of every building and dungeon.
+- `client_portal.dat` has the shapes of those rooms, the models of the buildings (their outlines come from those), and the table that turns the land's height numbers into meters.
+
+It looks for them in this order: the folder you named with `/wp map dats <folder>`, the folder the game runs from, the folder Decal has on record for the game, the one the game's installer wrote down, and the folder the game installs to by default (`C:\Turbine\Asheron's Call`). `/wp map dats` says which one it found.
+
+- The files are opened for reading only, and so that the game can go on using them. Nothing is ever written to them.
+- Nothing is looked for and nothing is opened before you first open the map, or ask with `/wp map status`, `/wp map dats` or `/wp map check`.
+- The land is read once, in the background, which takes a second or two. The line under the map counts along ("Reading the land from the game's files: 40%"), and until it is there the map shows plain land and sea. Once read it takes about 18 MB of memory until you close the game.
+- A dungeon's rooms are read when its map is first looked at, which can take a moment for a big one. The last six dungeons are kept.
+- The map is your client's. A server that changed the land draws as your game files have it.
+
+Where the files aren't found, the map still works: plain land and sea by the landblock (192 m), with every mark on it, and dungeons as a blank sheet with their marks. `/wp map dats <folder>` says where the files are: the folder `acclient.exe` is in. That folder is written to `map_folder.txt` next to the plugin's other files, the one thing the map writes. `/wp map dats auto` forgets it and looks again.
+
+With `client_cell_1.dat` alone (no `client_portal.dat` next to it), the land draws, a dungeon's rooms are plain squares of 10 m, and heights are a guess of two meters a step.
+
+### The land
+
+The map is drawn in the look of Mattekar's map (since 1.17): an atlas page rather than a picture from above.
+
+- Each kind of ground has its color: grass and forest green, bare earth tan to brown, rock gray, sand pale, snow white, water blue. The colors are washed into the page by how light they are, so the lightest (snow, pale sand) are bare page and the dark ones (forest, deep water) keep their depth. Hills are shaded as if the light came from the north-west.
+- **Close in** (under 6 m a pixel) the ground is smoothed: each color runs into the next over about a cell (24 m), the coast is cut clean where land meets water and inked, and contour lines run every 10 m of height, every fifth darker. With `client_portal.dat` the contours follow the hills as the game has them; with the cell file alone they follow a guess of two meters a step, so they mean little.
+- **The page** has a faint fibre that moves with the land, an aged edge round the window, and a rule a pixel in from it. A compass rose sits in the lower right when the window is at least 420 by 315 pixels. A dungeon's map is on the same page.
+- **Roads** are the pale lines. Close in their bends are rounded and their edges soft.
+- **Buildings** are drawn from 8 m a pixel inward, each as its own outline seen from above (since 1.18), turned as it stands: a town's walls with their towers, every house as the house it is. The outline is read from the building's model in `client_portal.dat`, the way Mattekar's map has it: the outline around the corners the model's faces draw, at most 32 corners. So an L-shaped house shows with its inner corner filled in; a town's walls are pieces of their own, so the town inside them isn't filled.
+- Close in, a building is a pale middle with a dark rim just inside its outline, three quarters of a meter wide (one pixel to three, by the zoom). From further off it is a dark speck of its shape, and a thin wall stays a line at least a pixel wide.
+- A building whose model can't be read is a 9 m square where it stands, and so is every building without `client_portal.dat`. `/wp map status` says how many are drawn in their own shape.
+- **The regions' names** are written across the land from about 34 m a pixel out: 24 of them, each at the zooms Mattekar's map writes it at (some only from far, some only nearer), bigger the closer you are. The Regions box takes them off.
+- Trees, rocks and the rest of the scenery are not on it.
+- It zooms from 0.25 m to 160 m a pixel, and opens at 6.
+- When you walk far enough that the map needs ground it hasn't painted, it moves the ground it has along and paints only the strip that came into sight.
+
+### A dungeon
+
+- Walk into a dungeon and the map changes to its rooms: the floors as a wash on pale paper, the walls as ink lines. Walk out and it is the land again. Inside a house or a shop you stay on the land's map.
+- A dungeon's map is what one landblock has of rooms that the land can't be seen from. Most dungeons are one landblock.
+- **Floors** are the faces of a room that look up. **Walls** are its upright faces that stand where you walk: within reach of the floor beside them, and higher than a curb. The piece of wall over a doorway and a beam under the ceiling are left out, so a doorway shows as a gap in the line.
+- **Levels.** The game's dungeon rooms stand on a grid of heights 6 m apart. The height with the most floor at it is the main floor, and every 6 m band from there that has a large floor in it (20 square meters or more) is a level. A step, a dais, a ledge or a ramp joins the level of its band, it doesn't make one. The map shows the level you are on. The line under it says which ("Town Network, level 2 of 3"), counted from the lowest. **Up** and **Dn** step through them; one step above the highest shows all levels at once. Marks on other levels than the one shown are pale, and have no name.
+- The game builds its bigger rooms from several pieces that stand on one spot. A piece that is closed all round, with no opening to any other room, is one nobody can be in: it is left out.
+- A room whose shape can't be read is a plain square of 10 m where the room stands. The line under the map says so when a whole dungeon is drawn that way. `/wp map check` reads every file of rooms' shapes in `client_portal.dat` and says how many read whole; the game stands still while it does, a second or more. It also says how many of the buildings' models read whole, and names the first that didn't.
+- Doors, traps, levers and what walks around in there are not on it. It zooms from 0.04 m to 2.5 m a pixel, and opens at 0.4.
+
+### What is on it
+
+- **You:** the gold arrow on a dark disc, turned the way you face, drawn over everything else.
+- **The marker:** a yellow ring with a dot in it, and the name. When what you marked is inside a dungeon and you look at the land, the ring is on the way in; with the mouse on it, the line under the map says so. On a route, a smaller ring is where the marker sends you first.
+- **The quest you follow:** every place of the step you are on, bright, with its name where there are six or fewer. The steps still ahead are smaller and pale. Steps behind you are gone. A red diamond is something to kill, or to loot from a monster. A square is a thing to pick up, open, use or buy. A purple dot is a portal to go through. A "!" or a "?" is a talk.
+- **NPCs with something for you, within ten kilometers:** a "!" on every NPC with a quest you can take now, a "?" on every NPC who waits for something you have (an item in your pack, a kill task with its kills counted). The rules are those of the icons over the NPCs around you: your level, your quest list and its timers. The colors are the same too: yellow, green or gray by the quest's level against yours. Seen from further out than 20 m a pixel they are dots. They are worked out again when your quest list or your level changes, when you have walked a quarter of that distance, and every half minute.
+- **Places:** towns always, with their names. Portals from 24 m a pixel inward (named from 3; on the land a portal has the name of the dungeon it leads into). Lifestones from 12. NPCs and vendors from 4 (named from 1.2). Each kind has its symbol, Mattekar's: a town's, a dungeon's way in (a portal into a dungeon, on the land), a portal's, a lifestone's, a vendor's. An NPC is a dot of ink. The symbols grow as you zoom in, from 18 pixels at 48 m a pixel to 29 at 0.75.
+- **Landmarks** (since 1.19): the world's eight landmarks as Mattekar's map has them, such as Mount Esper, the Obsidian Plains and Caulcano, with their symbol and name from about 34 m a pixel inward. A click marks one.
+- **Your favorites:** stars, with their names.
+- **Names** are in ink with a rim of the page; a town's in bigger letters. The one the mouse is on is red.
+
+**The boxes** under the map's buttons (since 1.19; before, there were two, Quests and Places) each take one kind of thing off the map, or put it back:
+
+- **Quests:** the quest you follow and the NPCs with a "!" or "?".
+- **NPCs**, **Vendors**, **Towns**, **Lifestones**, **Landmarks** and **Favorites:** those.
+- **Dungeons:** the ways into dungeons on the land, the portals that lead into one. **Portals:** every other portal; inside a dungeon, every portal there.
+- **Regions:** the names of the regions written across the land from far out.
+
+They sit in rows, as many to a row as the window is wide. Each has its command too: `/wp map npcs off`, `/wp map dungeons on`, and so on (the word on the box, with or without its s). `/wp map places off` takes every kind of place off at once (NPCs, vendors, towns, portals, dungeons, lifestones and landmarks), and `/wp map places on` brings them all back. The boxes are kept with each character's settings. You and the marker always stay. Names are written where there is room, the more important first, at most 90 at a time.
+
+### How far it looks for NPCs and quests
+
+The map looks **ten kilometers around you** for the two kinds of mark there are thousands of: the NPCs with something for you, and the NPCs and vendors of the place table. Further off than that, neither is drawn. The world is about forty kilometers across, so a map of all of it carries a few dozen of these marks instead of a few hundred, and the list of who has a quest for you is worked out from the NPCs near you instead of every NPC in the game.
+
+- `/wp map near <meters>` changes it; `/wp map near all` looks as far as the world goes, which is what 1.16 did. `/wp map status` says which it is.
+- **The dungeon you have open is never cut.** Its map is one landblock wide, so everything the files know about it is drawn, however far from you it is.
+- Your quests and their items, the marker, towns, portals, lifestones and your favorites are not touched: they are drawn as far out as ever, whatever this is set to.
+- If the plugin can't tell where you are, nothing is cut.
+
+Set it wider if you use the map to plan where to go next, narrower if the map feels slow on a map of the whole land.
+
+### The mouse
+
+- **Drag** moves the map. From then on it stays where you put it. **Me** brings it back to you and lets it follow you again.
+- **The wheel** zooms, a step of one and a half each notch, on the spot under the mouse. While the map follows you, you stay in the middle. "-" and "+" do the same without the mouse.
+- **Close** shuts the window, the same as `/wp map off` or the window's own close box. `/wp map` or the Map button opens it again, where it stood.
+- **Over a mark,** its name shows next to it and the line under the map says what it is. Over open ground the line has the coordinates and how far that is from you.
+- **A click** (down and up without moving) marks:
+  - a town, a portal, a lifestone, an NPC, a vendor, a landmark or a favorite: that place, as if you had typed its name. A far one gets its fast way like any other mark.
+  - an NPC with a "!": the NPC, and chat shows the quest it has for you with what it pays and a link that starts it, or lists its quests when it has several. Nothing starts by itself. With a "?": chat says what it waits for.
+  - one of the places of the step you are on: the step's marker goes there, and the quest stays on (`/wp quest where` does the same by number).
+  - open ground: that spot, as "Map mark", at the height of the ground there.
+  - a dungeon's floor: that spot on that floor. Off the floors: "No floor there to stand on."
+- Where marks lie over each other, a click takes the one whose middle is nearest the mouse; of two about as near (two pixels or less between them), the one drawn on top. A mark a click can do something with comes before you and the marker's ring. Next to a mark, within three pixels, still counts as on it.
+- **Mark** shows the marked spot: on the land, or in its dungeon, on its level. A dungeon marked as a whole, by its name, is shown whole, all levels.
+
+A map mark is a mark like any other: `/wp save <name>` keeps it, and the Favorites tab's Save mark does too.
+
+### What it reads and what it sends
+
+It sends nothing. It reads the two files above, and to find them the folder the game runs from and two entries of the Windows registry. Everything on the map other than the ground comes from what the plugin has anyway: the tables, your quest list, your pack, your favorites, where you stand.
+
+### What it can't do
+
+- It shows what is on record, not what is there right now: no monsters, no players, no NPC that has walked off.
+- There is one marker, as everywhere in the plugin. To keep several spots, keep them as favorites.
+- It doesn't draw the fast way as a line. The marker and its next stop are on it; the route is in chat.
+- It doesn't know which way a door opens or where a corridor is blocked: a dungeon's map is its floors and walls.
+
 ## How the marker behaves
 
 - Within 60 m of the camera the marker stands on the real spot, 2.2 m above the ground there (over an NPC's head).
@@ -550,7 +661,7 @@ Where there is no route to go by (routes off, or no portal that's open to you le
 - No way in on record: no marker until you're inside. Chat says so.
 - You're in a different dungeon: no marker until you leave.
 
-Inside a dungeon the marker points straight at the spot, through the walls. The corridors are yours to find.
+Inside a dungeon the marker points straight at the spot, through the walls. The corridors are yours to find. [The map](#the-map) draws them: the dungeon's rooms, level by level, with you and the marker on them.
 
 ## What it knows
 
@@ -585,13 +696,19 @@ The quest table is 690 KB of the 1.3 MB DLL. It is only read the first time you 
 
 ## If something's wrong
 
-`/wp status` prints what's marked, what the camera reader found, what the routes go by, the quest and what it's waiting for, which parts Decal made and how they're turned, and the last drawing error. `errors.txt` (in `Documents\Asheron's Call\WaypointMarker\`) has the details.
+`/wp status` prints what's marked, what the camera reader found, what the routes go by, the quest and what it's waiting for, which parts Decal made and how they're turned, what the map looks at, and the last drawing error. `errors.txt` (in `Documents\Asheron's Call\WaypointMarker\`) has the details.
 
 - If the route code itself ever trips over something, it switches itself off, says so once, and the marker carries on without routes. `/wp status` then starts its routes line with "Routes: off after an error". A new waypoint, any setting change or `/wp route on` makes it try again.
 - If the quest table can't be read out of the DLL, `/wp quest` says so and everything else works as before.
 - If the tracker stays empty: `/wp status` has a "Tracker:" line that says whether a list was ever read and whether the server refused. The server's own answer to `/myquests` in your chat window says the rest.
 - If the XP list shows a pick as open that you did today: Refresh. If it shows one your server doesn't have, or a figure your server doesn't pay: `/wp xp hide` and `/wp xp bonus` are for that, and an issue that says which pick helps. `/wp status` has an "XP picks:" line with how many are on record, how many you hid and the bonus.
 - If an NPC you expect a "!" over has none: `/wp status` has an "NPCs around you:" line. Is your level within what the quest asks for? Does the Tracker tab show the quest's timer still running, or its kill task under way? Refresh brings the list up to date. If the line says the NPCs aren't looked for after an error, `/wp npcs on` tries again.
+- If `/wp map` opens nothing: chat says why. The map window needs Virindi View Service.
+- If an NPC with a quest you expect is missing from a map of a whole land: it may be further than the ten kilometers the map looks (`/wp map status` says how far it looks, `/wp map near all` looks as far as the world goes). The quest you follow is never cut.
+- If the map is plain land and sea: the line under it says whether the game's files weren't found (`/wp map dats <folder>`) or can't be read, and `/wp map status` says where it looked and what it has.
+- If the line under the map says the map ran into an error: `/wp status` has the error as its last line, and `errors.txt` has the details. The map tries again by itself.
+- If a dungeon's rooms are squares: `/wp map status` says how many rooms were drawn from their shapes, and `/wp map check` reads every file of shapes and names the first that didn't read whole. An issue with that line helps.
+- If buildings are squares on the land: `/wp map status` says how many are in their own shape, and `/wp map check` how many of their models read whole and the first that didn't. An issue with that line helps too.
 - If monsters around you have no diamond on a kill step: `/wp status` says on its quest line how many have one and within how many meters, and has a "Monster diamonds:" line when Decal couldn't make one. A diamond that fails three times in a row is left off until the marker's parts are all made anew: after a portal, or after `/wp clear` and then `/wp quest`.
 
 `/wp test` draws a row of samples of every part 12 m ahead of you. A screenshot of that row says the most about a drawing problem.

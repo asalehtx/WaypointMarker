@@ -22,6 +22,12 @@ namespace System.Drawing
         public int Y { get { return y; } }
         public int Width { get { return width; } }
         public int Height { get { return height; } }
+        // (1.16, for the map's window: where a control stands in its window)
+        public int Left { get { return x; } }
+        public int Top { get { return y; } }
+        public int Right { get { return x + width; } }
+        public int Bottom { get { return y + height; } }
+        public bool Contains(Point pt) { return pt.X >= x && pt.X < x + width && pt.Y >= y && pt.Y < y + height; }
     }
 }
 

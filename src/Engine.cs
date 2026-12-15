@@ -20,7 +20,7 @@ namespace WaypointMarker
 
     public sealed partial class Engine
     {
-        public const string Version = "1.15";
+        public const string Version = "1.19";
 
         /// <summary>
         /// Who wrote this, and where the license and the source are. /wp about, /wp help and /wp status say them, the DLL's
@@ -372,6 +372,9 @@ namespace WaypointMarker
                 case "xp":
                     XpCommand(rest);
                     return;
+                case "map":
+                    MapCommand(rest);
+                    return;
             }
 
             // coordinates?
@@ -402,6 +405,7 @@ namespace WaypointMarker
             Out("/wp quest <text> finds a quest and walks you through it: /wp quest next | back | steps | where | clear");
             Out("/wp tracker: your quest timers, kill counts and one-time quests, read from /myquests. /wp tracker <text> | refresh | help");
             Out("/wp xp: the best experience for your level, what is open to you first. /wp xp all | <text> | hide <text> | bonus <percent> | help");
+            Out("/wp map: a map of the land and of the dungeon you're in, with your quests, their items and your marks on it. /wp map help");
             Out("/wp icon bang|question|contract|off | /wp diamond|arrow|label|shadow|camera|pin|snap|npcs|autostart on|off | /wp size 50-300 | /wp range 20-200 | /wp reach 0-300 | /wp yards | /wp meters");
             Out("/wp test puts a row of samples in front of you. /wp status shows what's going on.");
             Out("/wp about: who made this, the license (GNU AGPL v3, no warranty) and where the source is.");
@@ -1080,6 +1084,7 @@ namespace WaypointMarker
             UpdateLines(false, default(AcPos));
             RaiseChanged();
 
+            MapRestore();
             string s = Settings.LastTarget;
             if (string.IsNullOrEmpty(s)) { RestoreQuest(); return; }
             string[] f = s.Split('|');
@@ -1164,6 +1169,7 @@ namespace WaypointMarker
             TrackLogoff();
             XpLogoff();
             FavLogoff();
+            MapLogoff();
             SafeClear();
             NpcLogoff();
             haveMe = false;
@@ -2898,6 +2904,7 @@ namespace WaypointMarker
             Out(NpcStatus());
             Out(TrackStatusLine());
             Out(XpStatusLine());
+            foreach (string line in MapStatusLines(false)) Out(line);
             string d;
             try { d = drawer.Describe(); } catch (Exception ex) { d = "drawer: " + ex.Message; }
             foreach (string line in d.Split('\n')) if (line.Trim().Length > 0) Out(line.Trim());

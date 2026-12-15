@@ -312,6 +312,12 @@ namespace WaypointMarker
             return -(p.Block & 0xFFFF) - 1;
         }
 
+        /// <summary>Is this landblock known to be land (1.16: the map's ground when the game's files can't be read)?</summary>
+        public bool IsLand(int blockX, int blockY)
+        {
+            return blockX >= 0 && blockX <= 255 && blockY >= 0 && blockY <= 255 && land[(blockX << 8) | blockY] != 0;
+        }
+
         /// <summary>The landmass an outdoor position is on. 0 = its landblock isn't known to be land.</summary>
         public int MassOf(AcPos p)
         {

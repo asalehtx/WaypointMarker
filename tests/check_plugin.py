@@ -22,6 +22,11 @@ What it checks:
   8. Whose it is, everywhere: the DLL's file properties (what Windows shows under Properties > Details) carry the
      copyright line and the source's address that src/Engine.cs has, every license header points to the added terms,
      and NOTICE.md has those terms with the same line and address in them.
+  9. The map (1.16) only reads: the game's two data files are opened in one place, for reading, shared with the
+     game; nothing in the map's code writes, moves or deletes a file but the one line that keeps the folder you
+     picked; the registry is only read, no program is started, one thread is made (the one that reads the land);
+     the map's window passes the mouse on to the engine and nothing else; and the map's letters and pictures
+     (1.17) are in the DLL.
 Needs: dnfile (pip install dnfile). Pillow is optional (icon check).
 """
 import gzip
@@ -190,6 +195,51 @@ class Sig(object):
         if b in (0x41, 0x45):
             return self.type()
         raise ValueError("signature element 0x%02X" % b)
+
+
+def method_bodies(asm):
+    """The code of every method of the DLL: a list of (type name, method name, its bytes of IL)."""
+    pe = asm.pe
+    data = pe.__data__
+    out = []
+    for i, td in enumerate(asm.t.TypeDef.rows):
+        type_name = asm.typedef_name(i + 1)
+        for m in td.MethodList:
+            row = m.row
+            if not row.Rva:
+                continue
+            off = pe.get_offset_from_rva(row.Rva)
+            first = data[off]
+            if first & 3 == 2:                          # a small method: one byte says how long it is
+                size, start = first >> 2, off + 1
+            else:                                       # the long form: twelve bytes, the length in the second four
+                size, start = struct.unpack_from("<I", data, off + 4)[0], off + 12
+            out.append((type_name, str(row.Name), bytes(data[start:start + size])))
+    return out
+
+
+def call_sites(asm, bodies, type_name, member):
+    """
+    The methods that make a new object of, or call, a member of a type of another assembly, by the bytes of
+    their code: the instruction (newobj 0x73, call 0x28, callvirt 0x6F) and after it the member's number.
+    -> a list of "Type.Method", one for each place.
+    """
+    tokens = []
+    for n, mr in enumerate(asm.t.MemberRef.rows):
+        parent = mr.Class
+        if parent is None or parent.table is None or parent.table.name != "TypeRef":
+            continue
+        if asm.typeref_name(parent.row_index)[1] == type_name and str(mr.Name) == member:
+            tokens.append(struct.pack("<I", 0x0A000000 | (n + 1)))
+    found = []
+    for t, m, code in bodies:
+        for tok in tokens:
+            for op in (b"\x73", b"\x28", b"\x6f"):
+                at = code.find(op + tok)
+                while at >= 0:
+                    found.append("%s.%s" % (t, m))
+                    at = code.find(op + tok, at + 1)
+    return found
 
 
 def resources(asm):
@@ -456,9 +506,98 @@ def main():
         bad("unexpected native imports: %s" % ", ".join(native))
     notes.append("native calls: " + ", ".join(native) + " (read-only)")
 
+    # ---- 9. the map only reads (1.16). By what the DLL calls, and by the source's own lines.
+    used = {}                       # type -> the names of its members the DLL uses
+    for mr in me.t.MemberRef.rows:
+        parent = mr.Class
+        if parent is not None and parent.table is not None and parent.table.name == "TypeRef":
+            used.setdefault(me.typeref_name(parent.row_index)[1], set()).add(str(mr.Name))
+    limits = {
+        # the registry: two keys are looked up for where the game is installed. Nothing is written there.
+        "Microsoft.Win32.Registry": {"LocalMachine"},
+        "Microsoft.Win32.RegistryKey": {"OpenSubKey", "GetValue"},
+        # the plugin asks which program it runs in (the game's folder has the data files). It starts none.
+        "System.Diagnostics.Process": {"GetCurrentProcess", "get_MainModule"},
+        "System.Diagnostics.ProcessModule": {"get_FileName"},
+        # one thread: the one that reads the land
+        "System.Threading.Thread": {".ctor", "set_IsBackground", "set_Name", "set_Priority", "Start"},
+    }
+    for type_name, allowed_members in sorted(limits.items()):
+        extra = used.get(type_name, set()) - allowed_members
+        if extra:
+            bad("the plugin now uses %s.%s: more than the map was allowed" % (type_name, ", ".join(sorted(extra))))
+        if not used.get(type_name):
+            bad("the plugin no longer uses %s: this check has gone stale" % type_name)
+    for type_name in sorted(used):
+        if (type_name.startswith("System.Net") or type_name.startswith("System.Diagnostics.ProcessStartInfo") or type_name.startswith("System.Reflection.Emit")
+                or type_name in ("System.Threading.ThreadPool", "System.Threading.Timer", "System.Timers.Timer", "System.ComponentModel.BackgroundWorker",
+                                 "System.Threading.ParameterizedThreadStart", "System.IO.FileSystemWatcher", "System.IO.IsolatedStorage.IsolatedStorageFile")):
+            bad("the plugin uses %s" % type_name)
+    # ...and by the code itself: one place opens a file as a stream (the game's, in DatFile.Open), one makes a thread
+    bodies = method_bodies(me)
+    opens = call_sites(me, bodies, "System.IO.FileStream", ".ctor")
+    if opens != ["WaypointMarker.DatFile.Open"]:
+        bad("a file should be opened as a stream in one place, DatFile.Open; the DLL does it in: %s" % (", ".join(opens) or "none"))
+    threads = call_sites(me, bodies, "System.Threading.Thread", ".ctor")
+    if threads != ["WaypointMarker.MapSource.BeginLand"]:
+        bad("one thread should be made, in MapSource.BeginLand; the DLL makes one in: %s" % (", ".join(threads) or "none"))
+    reads = call_sites(me, bodies, "Microsoft.Win32.RegistryKey", "OpenSubKey")
+    if reads != ["WaypointMarker.PluginCore.AddFromRegistry"]:
+        bad("the registry should be opened in one place, PluginCore.AddFromRegistry; the DLL does it in: %s" % (", ".join(reads) or "none"))
+    sources = {}
+    for f in sorted(os.listdir(os.path.join(src, "src"))):
+        if f.endswith(".cs"):
+            sources[f] = open(os.path.join(src, "src", f), encoding="utf-8").read()
+    writes = ("File.Write", "File.Append", "File.Delete", "File.Move", "File.Copy", "File.Create", "File.Open(", "File.Replace", "File.Set", "FileAccess.Write", "FileAccess.ReadWrite",
+              "FileMode.Create", "FileMode.Append", "FileMode.Truncate", "FileMode.OpenOrCreate", "StreamWriter", "Directory.Create", "Directory.Delete", "Directory.Move",
+              ".SetLength(", ".WriteByte(", "Registry.", "Process.", "DllImport", "InvokeChatParser", "TypeCommand(", "Core.Actions")
+    # (a word is looked for as a word of its own: "File.Open(" is not in "DatFile.Open(")
+    count_of = lambda word, text: len(re.findall(r"(?<![A-Za-z0-9_])" + re.escape(word), text))
+    for f in ("Dat.cs", "MapData.cs", "MapDraw.cs", "MapSource.cs", "MapView.cs"):
+        if f not in sources:
+            bad("src/%s is missing" % f)
+            continue
+        for w in writes:
+            if count_of(w, sources[f]):
+                bad("src/%s has %s in it: the map's code reads the game's files and writes nothing" % (f, w))
+    engine_map = sources.get("EngineMap.cs", "")
+    for w in writes:
+        n = count_of(w, engine_map)
+        want = 1 if w in ("File.Write", "File.Delete") else 0
+        if n != want:
+            bad("src/EngineMap.cs has %s %d times (%d expected): the one file the map writes is the line that keeps the folder you picked" % (w, n, want))
+    if ("if (picked.Length > 0) File.WriteAllText(MapFolderFile, picked + Environment.NewLine, Encoding.UTF8);" not in engine_map
+            or "else if (File.Exists(MapFolderFile)) File.Delete(MapFolderFile);" not in engine_map):
+        bad("src/EngineMap.cs: the folder you picked should be written to, and deleted from, MapFolderFile and nowhere else")
+    dat = sources.get("Dat.cs", "")
+    streams = len(re.findall(r"new\s+(?:[A-Za-z_][\w.]*\.)?FileStream\s*\(", all_code))
+    if (streams != 1 or dat.count("new FileStream(") != 1
+            or "new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096)" not in dat):
+        bad("the game's data files should be opened in one place, src/Dat.cs, for reading and shared with the game")
+    opens = sum(v.count("DatFile.Open(") for v in sources.values())
+    if opens != 4 or sources.get("MapSource.cs", "").count("DatFile.Open(") != 4:
+        bad("the game's data files should be opened by src/MapSource.cs alone (DatFile.Open is called %d times, 4 expected)" % opens)
+    if len(re.findall(r"new\s+(?:[A-Za-z_][\w.]*\.)?Thread\s*\(", all_code)) != 1 or "loader = new Thread(" not in sources.get("MapSource.cs", ""):
+        bad("one thread should be made, in src/MapSource.cs: the one that reads the land")
+    core = sources.get("PluginCore.cs", "")
+    if (all_code.count("Registry.LocalMachine") != 1 or 'Microsoft.Win32.Registry.LocalMachine.OpenSubKey(key, false)' not in core
+            or all_code.count("Process.GetCurrentProcess()") != 1):
+        bad("the registry should be read in one place (PluginCore.AddFromRegistry, not for writing), and the running program asked for once")
+    # the window: the mouse goes to the engine's own map calls, a button to MapButton, a box to MapShow (1.19), and that is all it tells the engine
+    window = sources.get("MapView.cs", "")
+    told = sorted(set(re.findall(r"engine\.(\w+)", window)))
+    if told != ["Changed", "MapButton", "MapFailed", "MapFilterWords", "MapFrame", "MapHeight", "MapMouseDown", "MapMouseMove", "MapMouseUp", "MapNotShown", "MapPulling",
+                "MapShow", "MapShown", "MapShows", "MapStatusLine", "MapWanted", "MapWidth", "MapZoom"]:
+        bad("src/MapView.cs talks to the engine through: %s" % ", ".join(told))
+    if re.findall(r"engine\.Settings\.(\w+)", window):
+        bad("src/MapView.cs should touch no setting itself: its boxes go through MapShow")
+    if 'btnMap.Hit += delegate { Run("map"); };' not in view_code:
+        bad("the main window's Map button should run /wp map")
+    notes.append("the map only reads: one place opens the game's files (FileAccess.Read), one line keeps the folder picked, the registry is read, one thread, no program started")
+
     # ---- 4. embedded files
     res = resources(me)
-    for name in ("mainView.xml", "places.tsv.gz", "quests.tsv.gz", "bang.png", "question.png", "diamond.png", "bang_green.png", "bang_gray.png", "question_green.png", "question_gray.png", "diamond_green.png", "diamond_gray.png"):
+    for name in ("mainView.xml", "places.tsv.gz", "quests.tsv.gz", "mapfont.bin.gz", "mapart.bin.gz", "bang.png", "question.png", "diamond.png", "bang_green.png", "bang_gray.png", "question_green.png", "question_gray.png", "diamond_green.png", "diamond_gray.png"):
         full = "WaypointMarker." + name
         disk = os.path.join(src, "res", name)
         if full not in res:
@@ -602,6 +741,55 @@ def main():
         notes.append("window %dx%d, %d pages (%s), %d named controls, %d used by the code"
                      % (W, H, pages, "; ".join("%s: %s" % (k, ", ".join(v)) for k, v in sorted(books.items())), len(kinds), len(used)))
         notes.append("lists clear of their scroll bars: " + ", ".join(lists))
+
+    # ---- 9, once more: the map's letters. Five sizes (1.17: Fira Sans), each with every letter of plain text.
+    font = res.get("WaypointMarker.mapfont.bin.gz")
+    if font:
+        try:
+            raw = gzip.decompress(font)
+            if raw[:4] != b"WMF1" or raw[4] != 5:
+                raise ValueError("not five sizes of letters")
+            at, sizes = 5, []
+            for _ in range(raw[4]):
+                size, ascent, descent, line, count = raw[at], raw[at + 1], raw[at + 2], raw[at + 3], raw[at + 4] | (raw[at + 5] << 8)
+                at += 6
+                have = set()
+                for _ in range(count):
+                    ch, w, h = raw[at] | (raw[at + 1] << 8), raw[at + 5], raw[at + 6]
+                    at += 7 + w * h
+                    have.add(ch)
+                if not set(range(32, 127)) <= have or line < size or ascent < 6:
+                    raise ValueError("a size without all of plain text's letters")
+                sizes.append(size)
+            if at != len(raw) or sizes != [12, 15, 19, 16, 14]:
+                raise ValueError("sizes %s, %d bytes left over" % (sizes, len(raw) - at))
+            notes.append("the map's letters: sizes %s, %d bytes unpacked" % (sizes, len(raw)))
+        except (ValueError, IndexError, OSError) as ex:
+            bad("the map's letters (mapfont.bin.gz) don't read: %s" % ex)
+
+    # ---- 9, and its pictures (1.17: Mattekar's symbols, rose, fibre and edge): each there, of the size and kind it should be
+    art = res.get("WaypointMarker.mapart.bin.gz")
+    if art:
+        want = {"symbol_city": (48, 48, 4), "symbol_dungeon": (48, 48, 4), "symbol_landmark": (48, 48, 4), "symbol_lifestone": (48, 48, 4), "symbol_outpost": (48, 48, 4),
+                "symbol_portal": (48, 48, 4), "symbol_settlement": (48, 48, 4), "symbol_star": (48, 48, 4), "symbol_vendor": (48, 48, 4),
+                "rose_ink": (112, 117, 1), "rose_fill": (112, 117, 1), "fibre": (192, 192, 1), "edge": (200, 200, 1)}
+        try:
+            raw = gzip.decompress(art)
+            if raw[:4] != b"WMA1" or raw[4] != len(want):
+                raise ValueError("not the %d pictures" % len(want))
+            at, got = 5, {}
+            for _ in range(raw[4]):
+                n = raw[at]
+                name = raw[at + 1:at + 1 + n].decode("ascii")
+                at += 1 + n
+                w, h, ch = raw[at] | (raw[at + 1] << 8), raw[at + 2] | (raw[at + 3] << 8), raw[at + 4]
+                at += 5 + w * h * ch
+                got[name] = (w, h, ch)
+            if at != len(raw) or got != want:
+                raise ValueError("%s, %d bytes left over" % (sorted(got.items()), len(raw) - at))
+            notes.append("the map's pictures: %d of them, %d bytes unpacked" % (len(got), len(raw)))
+        except (ValueError, IndexError, OSError, UnicodeDecodeError) as ex:
+            bad("the map's pictures (mapart.bin.gz) don't read: %s" % ex)
 
     # ---- 6. icons and table
     for name in ("bang.png", "question.png", "diamond.png", "bang_green.png", "bang_gray.png", "question_green.png", "question_gray.png", "diamond_green.png", "diamond_gray.png"):

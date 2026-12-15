@@ -44,6 +44,17 @@
 #                                  time and the times after; a hundred of a thing or ten), /wp xp, starting one,
 #                                  hiding picks and the bonus, the window's list, the star on the tracker's
 #                                  timers, and the real table
+#    MapFixture.cs                 since 1.16 the map, on files made here from nothing that are laid out like the
+#    MapTests.cs                   game's two data files (a made-up world: the game's own files are not on the
+#    MapEngineTests.cs             machine the tests run on): reading such a file (its tree of records, chains of
+#                                  blocks, files that are damaged), the land and the buildings on it, rooms and
+#                                  their shapes, a dungeon's map and its levels, finding and opening the files,
+#                                  the land read in a thread of its own; the canvas, the letters, the land's
+#                                  picture and a dungeon's, color by color; and the engine's side: opening and
+#                                  closing, /wp map and its words, what is on the map (you, the marker, places,
+#                                  favorites, the quest you follow, NPCs with a quest for you), a pull, the
+#                                  wheel, a click, a dungeon's levels, three thousand things done in any order;
+#                                  and that the game is sent nothing and its files are left as they were
 # 3. DecalSim.cs + FakeDecal.cs    the real PluginCore.cs, DecalDrawer.cs and MainView.cs against a stand-in Decal: a
 #    + FakeViews.cs                whole session (login, marker, icons, 3D objects that fail or go stale, portals,
 #                                  logoff, relog, two characters, files that can't be written, a routes session with
@@ -57,7 +68,12 @@
 #                                  as Decal has them, its Refresh, Go, the stars, two characters, and no window;
 #                                  since 1.14 an NPC's own words in chat starting its quest, and /wp autostart;
 #                                  since 1.15 the quest shown with its link, a settings file from 1.14, and the
-#                                  Favorites tab through the real window code: the box, the buttons, the list
+#                                  Favorites tab through the real window code: the box, the buttons, the list;
+#    + FakeVirindi.cs              since 1.16 the map's window: the real MapView.cs against stand-ins for the
+#                                  classes of Virindi View Service it uses (a window, a layout that passes the
+#                                  mouse on as Virindi's does, a picture box, buttons, boxes): the picture from
+#                                  the made-up files, the mouse, the buttons, its size, closing and opening,
+#                                  logoff and login, shutdown, no Virindi View Service, a window that can't be made
 # 4. check_plugin.py               the built DLL itself: runtime, references, every Decal / VVS / framework call it
 #                                  makes resolved in the real DLLs (Decal.Adapter 2.9.7.5 and 2.9.8.3), the short
 #                                  list of Decal's actions it may use (writing to chat, and /myquests typed for you),
@@ -66,7 +82,11 @@
 #                                  everywhere: the DLL's, src/Engine.cs's, and the newest entry of CHANGELOG.md;
 #                                  since 1.12.1 whose it is, everywhere: the DLL's file properties, every license
 #                                  header, and the added terms in NOTICE.md (/wp about and the lines in help,
-#                                  status and the window are held by the engine tests and the simulation)
+#                                  status and the window are held by the engine tests and the simulation);
+#                                  since 1.16 that the map only reads: one place opens the game's files (for
+#                                  reading, shared with the game), one line keeps the folder you picked and
+#                                  nothing else of the map's writes a file, the registry is only read, no
+#                                  program is started, one thread is made; and the map's letters in the DLL
 #
 # 5. the place table            (only when the ACE world database is on this machine) rebuilt from the database
 #                                  with tools/build_places.py and compared byte for byte with the embedded one
@@ -98,14 +118,15 @@ ACE_BASE=${ACE_BASE:-deps/ACE-World-16PY/Database/3-Core}
 ACE_PATCHES=${ACE_PATCHES:-deps/ACE-World-16PY-Patches/Database/Patches}
 UB_DUNGEONS=${UB_DUNGEONS:-deps/UtilityBelt/UtilityBelt/Resources/dungeons.csv}
 STAMP="ACE-World-16PY 8bcf8f5 2025-10-04 + Patches f5edf9b 2026-10-08"
-ENGINE="src/Geo.cs src/TextFit.cs src/Camera.cs src/Places.cs src/Route.cs src/Quests.cs src/Settings.cs src/Interfaces.cs src/Tracker.cs src/Xp.cs src/Engine.cs src/EngineQuests.cs src/EngineTracker.cs src/EngineXp.cs"
+ENGINE="src/Geo.cs src/TextFit.cs src/Camera.cs src/Places.cs src/Route.cs src/Quests.cs src/Settings.cs src/Interfaces.cs src/Tracker.cs src/Xp.cs src/Engine.cs src/EngineQuests.cs src/EngineTracker.cs src/EngineXp.cs src/Dat.cs src/MapData.cs src/MapDraw.cs src/MapSource.cs src/EngineMap.cs"
 
 echo "== 1. build"
 ./build.sh
 mkdir -p build
 
 echo "== 2. engine tests ($RUNS runs)"
-mcs -nologo -warn:4 -nowarn:0219,0414 -out:build/tests.exe $ENGINE tests/Tests.cs tests/RouteTests.cs tests/RouteEngineTests.cs tests/QuestTests.cs tests/WindowTests.cs tests/TrackerTests.cs tests/XpTests.cs
+mcs -nologo -warn:4 -nowarn:0219,0414 -out:build/tests.exe $ENGINE tests/Tests.cs tests/RouteTests.cs tests/RouteEngineTests.cs tests/QuestTests.cs tests/WindowTests.cs tests/TrackerTests.cs tests/XpTests.cs \
+  tests/MapFixture.cs tests/MapTests.cs tests/MapEngineTests.cs
 for i in $(seq "$RUNS"); do
   mono build/tests.exe res/places.tsv.gz res/quests.tsv.gz | tail -1
 done
@@ -124,7 +145,11 @@ mcs -nologo -warn:4 -nowarn:0219,0414 -r:System.Xml.dll -out:build/sim.exe \
   -resource:res/diamond_gray.png,WaypointMarker.diamond_gray.png \
   -resource:res/diamond.png,WaypointMarker.diamond.png \
   -resource:res/mainView.xml,WaypointMarker.mainView.xml \
-  $ENGINE src/DecalDrawer.cs src/PluginCore.cs src/MainView.cs src/VirindiViews/Wrapper.cs tests/FakeDecal.cs tests/FakeViews.cs tests/DecalSim.cs
+  -resource:res/mapfont.bin.gz,WaypointMarker.mapfont.bin.gz \
+  -resource:res/mapart.bin.gz,WaypointMarker.mapart.bin.gz \
+  -define:VVS_STANDIN \
+  $ENGINE src/DecalDrawer.cs src/PluginCore.cs src/MainView.cs src/MapView.cs src/VirindiViews/Wrapper.cs \
+  tests/FakeDecal.cs tests/FakeViews.cs tests/FakeVirindi.cs tests/MapFixture.cs tests/DecalSim.cs
 for i in $(seq "$RUNS"); do
   T=$(mktemp -d)                      # the plugin writes under Documents: give each run an empty home
   HOME="$T" mono build/sim.exe | tail -1

@@ -20,7 +20,7 @@ namespace WaypointMarker
         readonly ErrorSink log;
         IView view;
         IStaticText lblTarget, lblDistance, lblSize, lblQuest, lblQuestStep, lblQuestStep2;
-        IButton btnSel, btnHere, btnClear, btnFind, btnSmaller, btnBigger, btnTest, btnStatus;
+        IButton btnSel, btnHere, btnClear, btnMap, btnFind, btnSmaller, btnBigger, btnTest, btnStatus;
         IButton btnQuestBack, btnQuestNext, btnQuestSteps, btnQuestResume, btnQuestClear, btnQuestFind;
         ITextBox txtFind, txtQuest;
         IList lstResults, lstQuests;
@@ -89,6 +89,7 @@ namespace WaypointMarker
             btnSel = (IButton)view["btnSel"];
             btnHere = (IButton)view["btnHere"];
             btnClear = (IButton)view["btnClear"];
+            btnMap = (IButton)view["btnMap"];
             btnFind = (IButton)view["btnFind"];
             btnSmaller = (IButton)view["btnSmaller"];
             btnBigger = (IButton)view["btnBigger"];
@@ -143,6 +144,7 @@ namespace WaypointMarker
             btnSel.Hit += delegate { Run("sel"); };
             btnHere.Hit += delegate { Run("here"); };
             btnClear.Hit += delegate { Run("clear"); };
+            btnMap.Hit += delegate { Run("map"); };             // opens the map's window, or closes it
             btnFind.Hit += delegate { DoFind(); };
             btnTest.Hit += delegate { Run("test"); };
             btnStatus.Hit += delegate { Run("status"); };

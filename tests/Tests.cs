@@ -318,9 +318,11 @@ public static partial class Tests
         // "--take" in front: the quests' own tests on the small made-up worlds, with what an NPC hands out (1.14, 1.15)
         // "--fav" in front: the saved places, the window's layout and the Favorites list (1.15)
         bool trackerOnly = args.Length > 0 && args[0] == "--tracker", xpOnly = args.Length > 0 && args[0] == "--xp", takeOnly = args.Length > 0 && args[0] == "--take";
-        bool favOnly = args.Length > 0 && args[0] == "--fav";
-        if (trackerOnly || xpOnly || takeOnly || favOnly) args = new List<string>(args).GetRange(1, args.Length - 1).ToArray();
+        // "--map" in front: the map (1.16): the data files, the land, rooms, the drawing, the engine's side of it
+        bool favOnly = args.Length > 0 && args[0] == "--fav", mapOnly = args.Length > 0 && args[0] == "--map";
+        if (trackerOnly || xpOnly || takeOnly || favOnly || mapOnly) args = new List<string>(args).GetRange(1, args.Length - 1).ToArray();
         string tablePath = args.Length > 0 ? args[0] : "res/places.tsv.gz";
+        mapFontPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(tablePath)), "mapfont.bin.gz");
         using (FileStream fs = File.OpenRead(tablePath)) table = PlaceTable.LoadGzip(fs);
         tmpDir = Path.Combine(Path.GetTempPath(), "wm-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tmpDir);
@@ -335,6 +337,13 @@ public static partial class Tests
                 QuestTakeTests();
                 QuestTakeFollowTests();
                 QuestOfferTests();
+                Console.WriteLine(passed + " passed, " + failed + " failed");
+                return failed == 0 ? 0 : 1;
+            }
+            if (mapOnly)
+            {
+                SettingsTests();
+                MapTests();
                 Console.WriteLine(passed + " passed, " + failed + " failed");
                 return failed == 0 ? 0 : 1;
             }
@@ -408,6 +417,7 @@ public static partial class Tests
             RealQuestTests(args.Length > 1 ? args[1] : "res/quests.tsv.gz");
             TrackerTests();
             XpTests(args.Length > 1 ? args[1] : "res/quests.tsv.gz");
+            MapTests();
         }
         finally
         {
@@ -451,6 +461,22 @@ public static partial class Tests
         Near("seam east", Geo.Distance(new AcPos(0xBC9E0001, 190, 50, 10), new AcPos(0xBD9E0001, 2, 50, 10)), 4.0, 1e-9);
         Near("seam north", Geo.Distance(new AcPos(0x7F7F0001, 10, 191, 0), new AcPos(0x7F800001, 10, 1, 0)), 2.0, 1e-9);
         Near("3-4-5", Geo.Distance(new AcPos(0x7F7F0001, 0, 0, 0), new AcPos(0x7F7F0001, 3, 0, 4)), 5.0, 1e-9);
+
+        // Within: the same answer as Distance <= limit, height and all, without the square root
+        AcPos from = new AcPos(0x7F7F0001, 0, 0, 0);
+        Check("within: just as far off as the limit counts as within it", Geo.Within(from, new AcPos(0x7F7F0001, 3, 0, 4), 5.0)
+            && !Geo.Within(from, new AcPos(0x7F7F0001, 3, 0, 4), 4.999) && Geo.Within(from, new AcPos(0x7F7F0001, 3, 0, 4), 5.001));
+        Check("within: height counts", !Geo.Within(from, new AcPos(0x7F7F0001, 0, 0, 40), 30.0) && Geo.Within(from, new AcPos(0x7F7F0001, 0, 0, 40), 40.0));
+        Check("within: across the seam, as the distance has it", Geo.Within(new AcPos(0xBC9E0001, 190, 50, 10), new AcPos(0xBD9E0001, 2, 50, 10), 4.0)
+            && !Geo.Within(new AcPos(0xBC9E0001, 190, 50, 10), new AcPos(0xBD9E0001, 2, 50, 10), 3.9));
+        bool sameAnswer = true;
+        for (int i = 0; i < 400; i++)
+        {
+            AcPos b = new AcPos((uint)(0x7F7F0001 + ((i % 7) << 24) + ((i % 5) << 16)), i * 0.37, i * 1.13, i * 0.05 - 10);
+            for (int lim = 1; lim <= 20000; lim *= 7)
+                if (Geo.Within(from, b, lim) != Geo.Distance(from, b) <= lim) sameAnswer = false;
+        }
+        Check("within: four hundred spots, the same answer as the distance at every limit", sameAnswer);
         Near("2D ignores height", Geo.Distance2D(new AcPos(0x7F7F0001, 0, 0, 0), new AcPos(0x7F7F0001, 3, 4, 99)), 5.0, 1e-9);
         Near("offset", Geo.Distance(emily, emily.Offset(3, 4, 0)), 5.0, 1e-9);
 
@@ -762,15 +788,23 @@ public static partial class Tests
     {
         section = "settings";
         Settings s = new Settings();
-        Check("defaults", s.ShowIcon && s.ShowDiamond && s.ShowArrow && s.ShowLabel && s.Icon == "bang" && !s.Yards && s.SizePercent == 100 && s.MaxRange == 60 && s.ClickCoords);
-        s.ShowIcon = false; s.Icon = "question"; s.Yards = true; s.SizePercent = 175; s.MaxRange = 90; s.ClickCoords = false; s.Shadow = false;
+        Check("defaults", s.ShowIcon && s.ShowDiamond && s.ShowArrow && s.ShowLabel && s.Icon == "bang" && !s.Yards && s.SizePercent == 100 && s.MaxRange == 60 && s.ClickCoords
+            && s.MapNear == 10000);
+        s.ShowIcon = false; s.Icon = "question"; s.Yards = true; s.SizePercent = 175; s.MaxRange = 90; s.ClickCoords = false; s.Shadow = false; s.MapNear = 2500;
         s.LastTarget = "Npc|Emily Yarow|Augmentation Trainer|BC9E0100|9.52|108.19|70|1";
         Settings r = new Settings();
         r.FromLines(s.ToLines());
-        Check("round trip", !r.ShowIcon && r.Icon == "question" && r.Yards && r.SizePercent == 175 && r.MaxRange == 90 && !r.ClickCoords && !r.Shadow && r.LastTarget == s.LastTarget);
+        Check("round trip", !r.ShowIcon && r.Icon == "question" && r.Yards && r.SizePercent == 175 && r.MaxRange == 90 && !r.ClickCoords && !r.Shadow && r.LastTarget == s.LastTarget
+            && r.MapNear == 2500);
         r = new Settings();
-        r.FromLines(new string[] { "SizePercent=9999", "MaxRange=1", "Icon=banana", "Nonsense=1", "garbage", "", "# comment", "Yards=maybe", "ShowArrow=off" });
-        Check("clamped and tolerant", r.SizePercent == 300 && r.MaxRange == 20 && r.Icon == "bang" && !r.Yards && !r.ShowArrow);
+        r.FromLines(new string[] { "SizePercent=9999", "MaxRange=1", "Icon=banana", "Nonsense=1", "garbage", "", "# comment", "Yards=maybe", "ShowArrow=off", "MapNear=400000" });
+        Check("clamped and tolerant", r.SizePercent == 300 && r.MaxRange == 20 && r.Icon == "bang" && !r.Yards && !r.ShowArrow && r.MapNear == 100000);
+        r = new Settings();
+        r.FromLines(new string[] { "MapNear=-200" });
+        Check("...and below nothing is nothing: as far as the world goes", r.MapNear == 0);
+        r = new Settings();
+        r.FromLines(new string[] { "MapNear=what" });
+        Check("...a value that isn't a number leaves it as it comes", r.MapNear == 10000);
         string file = Path.Combine(tmpDir, "sub", "Server_Char.ini");
         s.Save(file);
         r = new Settings();
@@ -2169,14 +2203,14 @@ public static partial class Tests
 
         // 1.12.1: whose it is. The words are held letter for letter: they are the notices NOTICE.md says have to stay.
         Check("the copyright line, where the source is, and the version", Engine.Copyright == "Copyright (C) 2026 asalehtx"
-            && Engine.Home == "https://github.com/asalehtx/WaypointMarker" && Engine.Version == "1.15");
-        Check("help starts with whose it is", g.Chat.Count == 11 && g.Chat[0] == "[WP] WaypointMarker 1.15, Copyright (C) 2026 asalehtx. Type a name and it finds it:", g.Chat[0]);
+            && Engine.Home == "https://github.com/asalehtx/WaypointMarker" && Engine.Version == "1.19");
+        Check("help starts with whose it is", g.Chat.Count == 12 && g.Chat[0] == "[WP] WaypointMarker 1.19, Copyright (C) 2026 asalehtx. Type a name and it finds it:", g.Chat[0]);
         Check("...and ends with the command that has the rest", g.Last == "[WP] /wp about: who made this, the license (GNU AGPL v3, no warranty) and where the source is.", g.Last);
         g.Chat.Clear();
         int clearsBefore = d.Clears, framesBefore = d.Frames.Count;
         e.Command("about");
         Check("/wp about: three lines, and nothing else happens", g.Chat.Count == 3 && e.Target == null && d.Clears == clearsBefore && d.Frames.Count == framesBefore, g.Chat.Count.ToString());
-        Check("...the plugin, its version and the copyright line", g.Chat.Count == 3 && g.Chat[0] == "[WP] WaypointMarker 1.15. Copyright (C) 2026 asalehtx.", g.Chat.Count > 0 ? g.Chat[0] : "");
+        Check("...the plugin, its version and the copyright line", g.Chat.Count == 3 && g.Chat[0] == "[WP] WaypointMarker 1.19. Copyright (C) 2026 asalehtx.", g.Chat.Count > 0 ? g.Chat[0] : "");
         Check("...the license by its name, that you may pass it on under it, and that there is no warranty", g.Chat.Count == 3 && g.Chat[1]
             == "[WP] Free software under the GNU Affero General Public License, version 3: you may use it, change it and share it under that license. There is no warranty.",
             g.Chat.Count > 1 ? g.Chat[1] : "");
@@ -2192,7 +2226,7 @@ public static partial class Tests
         g.Chat.Clear();
         e.Command("status");
         Check("status: the copyright line comes second, with the license and the command that has the rest", g.Chat.Count > 3
-            && g.Chat[0].StartsWith("[WP] WaypointMarker 1.15. ") && g.Chat[1] == "[WP] Copyright (C) 2026 asalehtx. GNU AGPL v3, no warranty: /wp about."
+            && g.Chat[0].StartsWith("[WP] WaypointMarker 1.19. ") && g.Chat[1] == "[WP] Copyright (C) 2026 asalehtx. GNU AGPL v3, no warranty: /wp about."
             && g.Count("Copyright") == 1, g.Chat.Count > 1 ? g.Chat[1] : "");
         g.Chat.Clear();
 

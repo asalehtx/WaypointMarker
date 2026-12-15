@@ -1,6 +1,89 @@
 # Changelog
 
-Version 1.8 is the first public release (December 1, 2026). 1.12, 1.12.1 and 1.13 are the second, the third and the fourth (all three December 2, 2026), and 1.15 is the fifth (December 5, 2026). The versions between 1.8 and 1.12 (1.9 to 1.11), the one before 1.15 (1.14) and the ones before 1.8 were private test builds. They are listed so the history of the code makes sense.
+Version 1.8 is the first public release (December 1, 2026). 1.12, 1.12.1 and 1.13 are the second, the third and the fourth (all three December 2, 2026), 1.15 is the fifth (December 5, 2026), and 1.19 is the sixth (December 15, 2026). The versions between 1.8 and 1.12 (1.9 to 1.11), the one before 1.15 (1.14), the ones between 1.15 and 1.19 (1.16 to 1.18) and the ones before 1.8 were private test builds. They are listed so the history of the code makes sense.
+
+## 1.19
+
+Sixth public release. It has 1.16 (with 1.16.1 to 1.16.3), 1.17 and 1.18 in it. A map window of the land and of the dungeons, drawn from your own game files in the look of Mattekar's map, with every building in its own shape; and, new in 1.19, a filter for each kind of thing on the map.
+
+- **The map's one Places box is now a box for each kind:** Quests, NPCs, Vendors, Towns, Portals, Dungeons, Lifestones, Landmarks, Regions and Favorites, after the filters of Mattekar's map. They sit in rows under the map's buttons, as many to a row as the window is wide (two rows as it opens; the window opens 36 pixels taller for them).
+- **Dungeons** are the ways into dungeons on the land: the portals that lead into one, with the dungeon's symbol. **Portals** are all the others (inside a dungeon, every portal).
+- **Favorites** can be taken off the map now, and so can **Regions**, the names of the world's regions written across the land from far out. Before, both were always drawn.
+- **Landmarks** are new on the map: the world's eight landmarks as Mattekar's map has them (Mount Esper, the Obsidian Plains, Caulcano and the rest), each with its symbol and name from about 34 m a pixel inward. A click marks one, like a place.
+- The same in chat: `/wp map npcs off`, `/wp map dungeons on`, and so on for each box (`/wp map npc`, without the s, works too). `/wp map places on|off` still turns every kind of place on or off at once, the landmarks with them. Each box is kept with the character's settings; a settings file from 1.16 to 1.18 with Places off has every kind of place off.
+- `/wp map status` says which boxes are unticked.
+
+Release file `WaypointMarker.dll`: 1,528,320 bytes, SHA-256 `10b05d5896749b9cf6c5123205fddaa5ea6b6f6e9d8705346cab97d8d130d91e`.
+
+## 1.18
+
+Buildings in their own shape.
+
+- **Every building on the land is drawn as its own outline**, seen from above and turned as it stands: a town's walls as walls with their towers at the corners, each house as the house it is. The outline is read from the building's model in `client_portal.dat`, the way Mattekar's map does it: the outline around the corners its faces draw, cut down to at most 32 corners. Each model is read once, in the background with the rest of the land, however many buildings stand on it.
+- **Close in, a building is a pale middle with a dark rim** just inside its outline. The rim is three quarters of a meter wide, so it grows from one pixel to three as you zoom in. From further off a building is a dark speck of its shape, and a thin wall stays a line at least a pixel wide.
+- It is the outline around the whole model, so an L-shaped house shows with its inner corner filled in. The walls of a town are pieces of their own, so the town inside them isn't.
+- Where a model can't be read, or without `client_portal.dat`, a building is the 9 m square it was in 1.16 and 1.17.
+- `/wp map status` says how many buildings are drawn in their own shape. `/wp map check` also says how many of the buildings' models read whole, and names the first that didn't.
+
+## 1.17
+
+The map in the look of Mattekar's: a drawn atlas, not a satellite's picture.
+
+- **The land is washed into a page.** Every color of the ground is laid on vellum by how light it is, so grass, forest, sand and snow read as a drawn map. The page has a faint fibre that moves with the land, an aged edge round the window and a rule just inside it, and a compass rose in the lower right when the window is big enough for one. A dungeon's map has the same page.
+- **Close in, the land is smoothed.** Closer than 6 m a pixel the ground's colors run into each other over about a cell instead of stepping cell by cell, the coast is a clean line with a pen stroke along it, the slopes are shaded, and contour lines are drawn every 10 m, every fifth darker. With the game's height table (`client_portal.dat`) the contours follow the real hills; with the cell file alone they follow the plugin's guess of two meters a step.
+- **Roads bend.** Close in, a road's grid corners are rounded into curves, and its edge softens into the ground over a couple of pixels.
+- **A symbol for each kind of place:** a town, a dungeon's way in, a portal, a lifestone, a vendor, and a star for a favorite, Mattekar's own pictures. They grow as you zoom in, from 18 to 29 pixels. An NPC is a dot of ink.
+- **Names in ink with a rim of the page,** in Fira Sans: a place's in the small letters, a town's in bigger ones. The name the mouse is on turns red, and the tip over a mark is a slip of the page.
+- **The regions' names** (Northern Osteth, the Direlands, the Inner Sea and 21 more) are written across the land from about 34 m a pixel out, in bold muted ink, each at the zooms Mattekar writes it at. A place's name keeps clear of them.
+- **You are a gold arrow on a dark disc**, as on Mattekar's map, drawn over everything else. The marker's ring and its next stop's ring are drawn round the symbol they are on.
+- **Which mark the mouse is on:** with the bigger symbols lying over each other, it is the one whose middle is nearest the mouse (of two about as near, the one drawn on top), no longer always the one on top.
+- **Faster while you walk.** When you move far enough that the map needs ground it hasn't painted, it moves what it has along and paints only the strip that came into sight, instead of all of it again. The picture is the same either way.
+- The quest marks (the diamonds, squares, "!" and "?") and the marker are unchanged, other than the "!" and "?" now being written in the bold letters.
+- The plugin is about 145 KB bigger: Mattekar's pictures and the letters of five sizes are inside it. NOTICE.md lists where each comes from and its license (Mattekar's pictures MIT, Fira Sans the SIL Open Font License).
+
+## 1.16.3
+
+The marker's name and distance are white.
+
+- **The marker's label is white now**, not the light yellow it had been since 1.0. In daylight Decal's 3D text takes the world's light, and on sunlit grass the yellow came out close to the color of the ground under it. White holds up on grass, sand, stone and sky, and the black copy behind each line is unchanged.
+- Nothing else changed. The icon, the diamond and the arrow are the same gold as before.
+
+## 1.16.2
+
+A Close button on the map window.
+
+- **A Close button** at the end of the map window's row of buttons, next to the Places box. It shuts the window, as `/wp map off` and the window's own close box do. `/wp map`, or the Map button on the Main tab, opens it again where it stood.
+- The window is 396 px wide at the narrowest now (344 before), so the whole row of buttons still fits when you pull it in.
+- Nothing else changed.
+
+## 1.16.1
+
+The map looks for NPCs and quests near you, instead of the whole world at once.
+
+- **The map now looks ten kilometers around you** for NPCs with something for you and for NPCs and vendors. Further off than that, neither is drawn. On a map of the whole land that is a few dozen marks where 1.16 put a few hundred, and the list of who has a quest for you is worked out from the NPCs near you instead of every NPC in the world.
+- **`/wp map near <meters>`** changes how far it looks, and **`/wp map near all`** looks as far as the world goes, as 1.16 did. `/wp map status` and `/wp status` say which it is.
+- **The dungeon you have open is never cut.** Its map is one landblock wide, so everything the files know about it is drawn, however far from you it is.
+- With no position to measure from, nothing is cut.
+- Your quests, their items, the marker, towns, portals, lifestones and your favorites are not touched: they are drawn as far out as ever.
+- Nothing else changed.
+
+## 1.16
+
+A map window: the land, and the dungeon you are in, with your quests, their items and your marks on it.
+
+- **`/wp map`** opens the map, and so does the new **Map** button on the window's Main tab. It is a window of its own that you can move and resize. Whether it was open is kept per character. It needs Virindi View Service; the rest of the plugin still works without it.
+- **The land** is drawn in the colors of its ground, with hills shaded, roads, and a square where a building stands. It zooms from 0.25 m to 160 m a pixel.
+- **A dungeon** is drawn as its rooms: floors and walls, one level at a time. Walk into one and the map changes to it; walk out and it is the land again. Up and Dn step through a dungeon's levels, and above the highest all of them show at once.
+- **On the map:** you (a white arrowhead, turned the way you face), the marker (a yellow ring), and the quest you follow: every place of the step you are on, bright and named, later steps small and pale. A red diamond is something to kill or to loot from a monster, a square a thing to pick up, open, use or buy, a "!" or "?" a talk.
+- **Every NPC in the world with something for you** has a "!" (a quest you can take now) or a "?" (it waits for something you have), in the yellow, green or gray of the icons over NPCs, by the same rules.
+- **Places** come in as you zoom in: towns, portals (by the dungeon they lead into), lifestones, NPCs and vendors. Your favorites are stars.
+- **The mouse:** drag to move, the wheel to zoom, a click to mark. A click on a place marks it. A click on an NPC with a "!" marks it and offers its quests in chat, each with a link that starts it; nothing starts by itself. A click on one of the places of the step you are on moves the step's marker there. A click on open ground, or on a dungeon's floor, marks that spot.
+- **The buttons:** "-" and "+" zoom, Me brings the map back to you, Mark goes to the marked spot (into its dungeon, if it is in one), Up and Dn are the levels, and the boxes Quests and Places turn those marks on and off. `/wp map me`, `mark`, `in`, `out`, `up`, `down`, `quests on|off` and `places on|off` do the same.
+- **The ground comes from your own game files.** The plugin has no map inside it: it reads the land and the rooms from `client_cell_1.dat` and `client_portal.dat` of your game installation, where they are. It only reads them, and not before you first open the map or ask about them. It looks for them in the folder the game runs from, in the folder Decal and the game's installer have on record (two entries of the Windows registry, read only), and in the folder the game installs to by default. `/wp map dats` says where it found them, `/wp map dats <folder>` says where they are, and that folder is kept in `map_folder.txt`.
+- Without the files the map still shows every mark, on plain land and sea. Without `client_portal.dat` a dungeon's rooms are plain squares.
+- **`/wp map check`** reads every file of rooms' shapes and says how many read whole, and **`/wp map status`** says what the map looks at and what it reads from. `/wp status` has the map's lines too.
+- The map's colors follow Mattekar's map, and its letters are drawn from the DejaVu Sans Bold font. NOTICE.md has both, with their licenses, and how the game's files are read (after ACE's reader for them).
+- Nothing is sent for any of this. The only thing the plugin sends is still `/myquests`, on a click on a Refresh button.
 
 ## 1.15
 

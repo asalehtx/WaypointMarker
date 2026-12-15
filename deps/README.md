@@ -13,7 +13,7 @@ What `build.sh` and `tests/run_all.sh` need, and where they look for it. Nothing
 
 Plus Microsoft's C# compiler (Roslyn). The script takes the one inside the .NET SDK; set `CSC` to use another.
 
-On Windows with Visual Studio you don't need the script: make a class library project (.NET 3.5), add the files in `src/`, embed the six files in `res/` as resources named `WaypointMarker.<file>`, define `VVS_REFERENCED`, and reference the same DLLs from your Decal and Virindi folders.
+On Windows with Visual Studio you don't need the script: make a class library project (.NET 3.5), add the files in `src/`, embed every file in `res/` as a resource named `WaypointMarker.<file>`, define `VVS_REFERENCED`, and reference the same DLLs from your Decal and Virindi folders.
 
 ## To run the tests (`tests/run_all.sh`)
 
@@ -27,6 +27,8 @@ Everything above, and:
 | `deps/ACE-World-16PY-Patches/` | `ACE_PATCHES` (its `Database/Patches`) | https://github.com/ACEmulator/ACE-World-16PY-Patches at commit f5edf9b |
 | `deps/UtilityBelt/` | `UB_DUNGEONS` (its `UtilityBelt/Resources/dungeons.csv`) | https://github.com/dgarson/UtilityBelt at commit 77c39a8 |
 
-Plus Mono with `mcs` (apt: `mono-devel`) and Python 3 with `dnfile` (`pip install dnfile`). `tools/make_icons.py` needs Pillow.
+Plus Mono with `mcs` (apt: `mono-devel`) and Python 3 with `dnfile` (`pip install dnfile`). `tools/make_icons.py` and `tools/make_font.py` need Pillow, and the second one the DejaVu Sans Bold font (apt: `fonts-dejavu-core`).
+
+Nothing here needs the game. The map is tested on data files the tests make up themselves.
 
 The three database folders are only needed for the last two steps, which rebuild the place table and the quest table and compare them with the ones in `res/`. Without them those steps are skipped.
