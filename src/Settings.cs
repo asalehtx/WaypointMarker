@@ -37,6 +37,14 @@ namespace WaypointMarker
         // settings file without being asked. That key is no longer read, so the "on" nobody chose doesn't
         // stick; the setting has its own key now.)
         public bool AutoStart;
+        // 1.16, the map: what is drawn on it, and whether its window was open when you logged off
+        public bool MapQuests;              // NPCs with a quest for you, and the places of the quest you follow
+        // 1.19: what 1.16 to 1.18 had as one setting, "places" (MapPlaces), each kind on its own; and favorites,
+        // landmarks and the regions' names, which no setting could leave off before
+        public bool MapNpcs, MapVendors, MapTowns, MapPortals, MapDungeons, MapLifestones, MapLandmarks, MapRegions, MapFavorites;
+        public bool MapOpen;
+        /// <summary>How far from you the map looks for NPCs with a quest and for NPCs and vendors, in meters. 0: as far as the world goes.</summary>
+        public int MapNear;
         public int Reach;                   // m; every other one of them this close to you gets a diamond of its own (0 = none does)
         // The quest tracker's Refresh sends /myquests to the server for you, once per click. On unless you turn it
         // off: it is the one thing this plugin can send, and with it off the plugin sends nothing at all.
@@ -83,6 +91,10 @@ namespace WaypointMarker
             Snap = true;
             Npcs = true;
             AutoStart = false;
+            MapQuests = true;
+            MapNpcs = MapVendors = MapTowns = MapPortals = MapDungeons = MapLifestones = MapLandmarks = MapRegions = MapFavorites = true;
+            MapOpen = false;
+            MapNear = MapNearStart;
             Reach = DefaultReach;
             TrackSend = true;
             XpBonus = 0;
@@ -97,6 +109,12 @@ namespace WaypointMarker
         /// </summary>
         public const int DefaultReach = 75, MaxReach = 300;
         public const int MaxXpBonus = 500;
+        /// <summary>
+        /// How far from you the map looks for NPCs with a quest and for NPCs and vendors. Ten kilometers takes in
+        /// the land around you several zoom steps out; the world itself is about forty kilometers across, and a
+        /// map of all of it puts a few hundred marks on the picture and works them all out anew every half minute.
+        /// </summary>
+        public const int MapNearStart = 10000, MapNearMost = 100000;
 
         public static readonly string[] Icons = { "bang", "question", "contract" };
 
@@ -114,6 +132,8 @@ namespace WaypointMarker
             if (MaxRange > MaxRangeLimit) MaxRange = MaxRangeLimit;
             if (Reach < 0) Reach = 0;
             if (Reach > MaxReach) Reach = MaxReach;
+            if (MapNear < 0) MapNear = 0;
+            if (MapNear > MapNearMost) MapNear = MapNearMost;
             if (XpBonus < 0) XpBonus = 0;
             if (XpBonus > MaxXpBonus) XpBonus = MaxXpBonus;
             if (Icon == "contract16") Icon = "contract";        // 1.0 had the game icon under two ids; they draw the same
@@ -143,6 +163,18 @@ namespace WaypointMarker
             l.Add("Snap=" + B(Snap));
             l.Add("Npcs=" + B(Npcs));
             l.Add("AutoStartQuests=" + B(AutoStart));
+            l.Add("MapQuests=" + B(MapQuests));
+            l.Add("MapNpcs=" + B(MapNpcs));
+            l.Add("MapVendors=" + B(MapVendors));
+            l.Add("MapTowns=" + B(MapTowns));
+            l.Add("MapPortals=" + B(MapPortals));
+            l.Add("MapDungeons=" + B(MapDungeons));
+            l.Add("MapLifestones=" + B(MapLifestones));
+            l.Add("MapLandmarks=" + B(MapLandmarks));
+            l.Add("MapRegions=" + B(MapRegions));
+            l.Add("MapFavorites=" + B(MapFavorites));
+            l.Add("MapOpen=" + B(MapOpen));
+            l.Add("MapNear=" + MapNear.ToString(CultureInfo.InvariantCulture));
             l.Add("Reach=" + Reach.ToString(CultureInfo.InvariantCulture));
             l.Add("Quest=" + Quest.Replace('\n', ' ').Replace('\r', ' '));
             l.Add("TrackerRefreshSends=" + B(TrackSend));
@@ -187,6 +219,22 @@ namespace WaypointMarker
                     case "Snap": Snap = P(v, Snap); break;
                     case "Npcs": Npcs = P(v, Npcs); break;
                     case "AutoStartQuests": AutoStart = P(v, AutoStart); break;
+                    case "MapQuests": MapQuests = P(v, MapQuests); break;
+                    case "MapPlaces":
+                        // (a file from 1.16 to 1.18: the one box for places, now the box of each kind of place)
+                        MapNpcs = MapVendors = MapTowns = MapPortals = MapDungeons = MapLifestones = MapLandmarks = P(v, MapNpcs);
+                        break;
+                    case "MapNpcs": MapNpcs = P(v, MapNpcs); break;
+                    case "MapVendors": MapVendors = P(v, MapVendors); break;
+                    case "MapTowns": MapTowns = P(v, MapTowns); break;
+                    case "MapPortals": MapPortals = P(v, MapPortals); break;
+                    case "MapDungeons": MapDungeons = P(v, MapDungeons); break;
+                    case "MapLifestones": MapLifestones = P(v, MapLifestones); break;
+                    case "MapLandmarks": MapLandmarks = P(v, MapLandmarks); break;
+                    case "MapRegions": MapRegions = P(v, MapRegions); break;
+                    case "MapFavorites": MapFavorites = P(v, MapFavorites); break;
+                    case "MapOpen": MapOpen = P(v, MapOpen); break;
+                    case "MapNear": MapNear = I(v, MapNear); break;
                     case "Reach": Reach = I(v, Reach); break;
                     case "Quest": Quest = v; break;
                     case "TrackerRefreshSends": TrackSend = P(v, TrackSend); break;

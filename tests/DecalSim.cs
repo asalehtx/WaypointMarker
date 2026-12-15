@@ -6,10 +6,13 @@
 // Run through tests/run_all.sh (it points HOME at a temp folder: the plugin writes its files under Documents).
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.IO;
 using Decal.Adapter;
 using Decal.Adapter.Wrappers;
 using MyClasses.MetaViewWrappers;
+using VirindiViewService;
+using VirindiViewService.Controls;
 using WaypointMarker;
 
 public static class DecalSim
@@ -21,7 +24,7 @@ public static class DecalSim
     static int now = 100000;
     static string dataDir;
 
-    const int Yellow = unchecked((int)0xFFFFD200), LabelColor = unchecked((int)0xFFFFEC82), Black = unchecked((int)0xFF000000);
+    const int Yellow = unchecked((int)0xFFFFD200), LabelColor = unchecked((int)0xFFFFFFFF), Black = unchecked((int)0xFF000000);
     /// <summary>The marker as it comes: arrow over your head, the ! picture, the diamond picture, two lines of text, each with its dark copy.</summary>
     const string Whole = "arrow,edge,edge,pic:bang,pic:diamond,text,text";
     const int All = 7;
@@ -195,6 +198,7 @@ public static class DecalSim
         FavoritesSession();
         TrackerSession();
         XpSession();
+        MapSession();
         SettingsFileCannotBeWritten();
         DataFolderCannotBeMade();
 
@@ -271,7 +275,7 @@ public static class DecalSim
         Check("name line", name.Text == "Emily Yarow", name.Text);
         Check("distance line: this far out, no height note", dist.Text == "500 m", dist.Text);
         Check("no camera in the game's memory: nothing is turned toward a point", !diamond.FacesPoint && diamond.OrientCoordsCalls == 0 && name.OrientCoordsCalls == 0);
-        Check("both lines are light yellow", name.ColorValue == LabelColor && dist.ColorValue == LabelColor);
+        Check("both lines are white", name.ColorValue == LabelColor && dist.ColorValue == LabelColor);
         // the dark copies: same words, same size, facing you; you look north, so right is east and behind is north
         List<D3DObj> edges = Edges();
         D3DObj distEdge = edges.Count > 0 ? edges[0] : null, nameEdge = edges.Count > 1 ? edges[1] : null;
@@ -943,7 +947,7 @@ public static class DecalSim
         D3DObj shade = Edges()[0];
         Check("its dark copy got the new words too, and is still black", shade.Text == "250 m" && shade.ColorValue == Black && shade.FacesCamera
             && Near(shade.ScaleValue, SizeAt(60, Engine.TextPerMeter), 0.01), shade.Text + " " + shade.ColorValue.ToString("X"));
-        Check("still light yellow, facing you and the right size after new words", dist.ColorValue == LabelColor && dist.FacesCamera
+        Check("still white, facing you and the right size after new words", dist.ColorValue == LabelColor && dist.FacesCamera
             && Near(dist.ScaleValue, SizeAt(60, Engine.TextPerMeter), 0.01), dist.ColorValue.ToString("X") + " " + dist.FacesCamera + " " + dist.ScaleValue);
         D3D.SetTextResets = false;
 
@@ -1935,7 +1939,7 @@ public static class DecalSim
         core.CharacterFilter.Login();
         Frames(300);
         FakeView w = Window;
-        Check("the window is there, with every control the layout names", w != null && !w.IsDisposed && w.Controls == 56, w == null ? "none" : w.Controls.ToString());
+        Check("the window is there, with every control the layout names", w != null && !w.IsDisposed && w.Controls == 57, w == null ? "none" : w.Controls.ToString());
         if (w == null) return;
         Check("its tabs", string.Join(", ", w.Book("nbMain").Labels.ToArray()) == "Main, Quests, Tracker, XP, Options" && w.Book("nbMain").ActiveTab == 0);
         Check("nothing marked: the Main tab says so", w.Label("lblTarget").Text == "No waypoint" && w.Label("lblDistance").Text == "");
@@ -3386,6 +3390,518 @@ public static class DecalSim
         for (int i = 0; i < list.RowCount; i++)
             if (list.Rows[i].Cells[0].Text.StartsWith(begins, StringComparison.Ordinal)) return list.Line(i);
         return "";
+    }
+
+    // ============================================================================================
+    /// <summary>A pixel of the picture the map's window shows, as red, green and blue.</summary>
+    /// <summary>
+    /// 1.17: is a pixel this color of the land as the map shows it (washed into the page at zoom mpp), under the
+    /// page's fibre? The fibre takes a pixel up to 22% of the way to the rule's color, more or less as it lies.
+    /// </summary>
+    static bool Papered(int px, int rgb, double mpp)
+    {
+        int ground = MapAtlas.GradeOne(rgb, MapAtlas.WashAt(mpp));
+        for (int shift = 16; shift >= 0; shift -= 8)
+        {
+            int g = (ground >> shift) & 255, r = (MapAtlas.Rule >> shift) & 255, v = (px >> shift) & 255;
+            int far = g + (int)Math.Round((r - g) * MapAtlas.FibreStrength);
+            if (v < Math.Min(g, far) - 2 || v > Math.Max(g, far) + 2) return false;
+        }
+        return px >= 0;
+    }
+
+    /// <summary>How many pixels in a box are near an ink of the page's (the letters', or the red one of a name the mouse is on).</summary>
+    static int Inked(HudView v, int left, int top, int right, int bottom, int ink)
+    {
+        int n = 0;
+        for (int y = top; y < bottom; y++)
+            for (int x = left; x < right; x++)
+            {
+                int p = MapPixel(v, x, y);
+                if (p < 0) continue;
+                if (Math.Abs(((p >> 16) & 255) - ((ink >> 16) & 255)) <= 30 && Math.Abs(((p >> 8) & 255) - ((ink >> 8) & 255)) <= 30
+                    && Math.Abs((p & 255) - (ink & 255)) <= 30) n++;
+            }
+        return n;
+    }
+
+    /// <summary>
+    /// 1.19: the map window's controls laid out as they should be at a width: the buttons in one row in the bar, none
+    /// over another and all inside the narrowest window; the filters' boxes, in their order, in so many rows under the
+    /// bar, none over another, none past the window's width; the picture right under the last row.
+    /// </summary>
+    static bool MapControlsFit(HudView v, int width, int rows)
+    {
+        int right = 0, boxRight = 0, boxTop = -1, lastBottom = 0, rowsSeen = 0;
+        foreach (HudControl c in v.Layout.Children)
+        {
+            if (c is HudPictureBox || c is HudStaticText) continue;
+            if (c is HudButton)
+            {
+                if (c.Rect.Left < right || c.Rect.Top < 0 || c.Rect.Bottom > 24 || c.Rect.Right > 396 || c.Rect.Width < 20) return false;
+                right = c.Rect.Right;
+                continue;
+            }
+            if (c.Rect.Top != boxTop)
+            {
+                if (c.Rect.Top < 24 || (boxTop >= 0 && c.Rect.Top != boxTop + 18) || c.Rect.Left != 4) return false;
+                boxTop = c.Rect.Top;
+                boxRight = 0;
+                rowsSeen++;
+            }
+            if ((boxRight > 0 && c.Rect.Left != boxRight + 4) || c.Rect.Right > width - 4 || c.Rect.Width != MapWindow.BoxWidth(((HudCheckBox)c).Text)) return false;
+            boxRight = c.Rect.Right;
+            lastBottom = c.Rect.Bottom;
+        }
+        return rowsSeen == rows && v.Picture.Rect.Top == 24 + 18 * rows && lastBottom <= v.Picture.Rect.Top;
+    }
+
+    static string MapControlsWhy(HudView v)
+    {
+        System.Text.StringBuilder b = new System.Text.StringBuilder();
+        foreach (HudControl c in v.Layout.Children) b.Append(c.GetType().Name).Append(' ').Append(c.Rect.Left).Append(',').Append(c.Rect.Top).Append(',').Append(c.Rect.Width).Append(' ');
+        return b.ToString();
+    }
+
+    static int MapPixel(HudView v, int x, int y)
+    {
+        ACImage image = v.Picture.Image;
+        return image == null || x < 0 || y < 0 || x >= image.Width || y >= image.Height ? -1 : image.Pixels[y * image.Width + x] & 0xFFFFFF;
+    }
+
+    /// <summary>Frames until the line under the map no longer says the land is being read (it is read in a thread of its own).</summary>
+    static bool WaitForLand(HudView v)
+    {
+        for (int i = 0; i < 1500; i++)
+        {
+            Frames(200);
+            string line = v.Line.Text ?? "";
+            if (!line.StartsWith("Reading the land", StringComparison.Ordinal) && MapPixel(v, 5, 5) != 0x6E8C55 && MapPixel(v, 5, 5) != -1) return true;
+            System.Threading.Thread.Sleep(10);
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// The map through the real plugin and the real window code (1.16): the window of (a stand-in for) Virindi
+    /// View Service, its picture from the made-up world's files, the mouse, the buttons and boxes, its size,
+    /// closing and opening, logging off and in, shutting down, and no Virindi View Service at all.
+    /// </summary>
+    static void MapSession()
+    {
+        section = "map";
+        string errors = Path.Combine(dataDir, "errors.txt");
+        long errorBytes = File.Exists(errors) ? new FileInfo(errors).Length : 0;
+        string folder = Path.Combine(Path.GetTempPath(), "wm-sim-map-" + Guid.NewGuid().ToString("N"));
+        MapFixture.Write(folder, true);
+        string cellFile = Path.Combine(folder, "client_cell_1.dat"), portalFile = Path.Combine(folder, "client_portal.dat");
+        byte[] cellBefore = File.ReadAllBytes(cellFile), portalBefore = File.ReadAllBytes(portalFile);
+        const int White = 0xFFFFFF, LitGrass = 0x7C9E57, Sea = 0x2D608B, Bar = 24, Line = 18;
+        // 1.19: two rows of the filters' boxes under the buttons at the window's first width: the picture starts under them
+        const int Rows = 18, Top = Bar + 2 * Rows;
+        try
+        {
+            int windowsBefore = HudView.Created, picturesBefore = ACImage.Live, bitmapsBefore = Bitmap.Live, lookupsBefore = PluginCore.FolderLookups;
+            NewPlugin();
+            core.CharacterFilter.FakeName = "YourMapCharacter";
+            plugin.TestStartup();
+            HudView v = HudView.Last;
+            Check("the map's window is made with the plugin: a window of Virindi's with a key of its own, hidden", HudView.Created == windowsBefore + 1 && v != null && v.Title == "Waypoint Map"
+                && v.Key == "WaypointMarker.Map" && !v.Visible && !v.ShowInBar && v.UserResizeable && !v.UserMinimizable && v.Icon != null && v.Icon.Portal == 0x06000000 + 28630);
+            if (v == null) return;
+            Check("...430 by 436, and no smaller than 396 by 220", v.ClientArea.Width == 430 && v.ClientArea.Height == 436 && v.MinimumClientArea.Width == 396 && v.MinimumClientArea.Height == 220);
+            string[] filterWords = { "Quests", "NPCs", "Vendors", "Towns", "Portals", "Dungeons", "Lifestones", "Landmarks", "Regions", "Favorites" };
+            bool boxes = true;
+            foreach (string w in filterWords) if (v.Box(w) == null || !v.Box(w).Checked) boxes = false;
+            Check("its controls: seven buttons, a box for each of the ten filters (1.19; ticked, as the settings come), the picture and the line under it", v.Layout.Children.Count == 19
+                && v.Button("-") != null && v.Button("+") != null && v.Button("Me") != null && v.Button("Mark") != null && v.Button("Up") != null && v.Button("Dn") != null && v.Button("Close") != null
+                && boxes && v.Box("Places") == null && v.Picture != null && v.Line != null && v.Line.Text == "", v.Layout.Children.Count.ToString());
+            Check("...the buttons in one row that fits the narrowest window, none over another; the boxes in rows under them, none over another, none past the window",
+                MapControlsFit(v, 430, 2), MapControlsWhy(v));
+            Check("...a box as wide as its word wants: the box and seven pixels a letter", MapWindow.BoxWidth("Quests") == 62 && v.Box("Lifestones").Rect.Width == 90 && MapWindow.FilterHeight == 18);
+            Check("...the picture under them, the line under that", v.Picture.Rect.Left == 0 && v.Picture.Rect.Top == Top && v.Picture.Rect.Width == 430 && v.Picture.Rect.Height == 436 - Top - Line
+                && v.Picture.Rect.Height == 358 && v.Line.Rect.Top == 436 - Line && v.Line.Rect.Bottom <= 436 && v.Line.Rect.Right <= 430);
+            Check("the main window has a Map button, next to Clear", Window != null && Window.Button("btnMap").Text == "Map" && Window.Button("btnClear").Text == "Clear");
+
+            // Westham of the made-up world: landblock 2030, in its middle
+            StandAt(0x2030001C, 96, 96, 100);
+            core.Actions.FakeHeading = 0;
+            core.CharacterFilter.Login();
+            Frames(500);
+            core.Type("/wp status");
+            Check("closed at login: nothing is drawn, and the game's files are not looked for (no folder, no registry), not by /wp status either", !v.Visible && v.Picture.Pictures == 0
+                && v.Picture.Image == null && Bitmap.Live == bitmapsBefore && PluginCore.FolderLookups == lookupsBefore
+                && Said("[WP] Map: the game's files aren't looked for before the map is opened. /wp map status looks now."), PluginCore.FolderLookups.ToString());
+            Chat.Clear();
+            Window.Button("btnMap").Press();
+            Check("the Map button opens it, and says nothing", v.Visible && Chat.Count == 0);
+            Frames(100);
+            ACImage first = v.Picture.Image;
+            Check("a picture comes at once, as big as the room for it", first != null && first.Width == 430 && first.Height == 358 && v.Picture.Pictures == 1);
+            Check("...and now the plugin has looked for the game's folder: once", PluginCore.FolderLookups == lookupsBefore + 1, PluginCore.FolderLookups.ToString());
+            Check("...you in its middle: the gold arrow", MapPixel(v, 215, 179) == Engine.YouGold);
+            Check("the game's files aren't on this machine: the line under the map says so, and how to say where they are", v.Line.Text
+                == "The game's files weren't found, so the land isn't drawn: /wp map dats <folder>. Drag to move, wheel to zoom, click to mark.", v.Line.Text);
+            Frames(1500);
+            Check("nothing changes: no more pictures are made, nothing more is looked for", v.Picture.Pictures == 1 && ReferenceEquals(v.Picture.Image, first) && Bitmap.Live == bitmapsBefore + 1
+                && PluginCore.FolderLookups == lookupsBefore + 1);
+
+            // where the files are
+            Check("/wp map dats with the folder", core.Type("/wp map dats " + folder) && LastChat == "[WP] The game's files: " + folder + ". The map reads its land and rooms from there.", LastChat);
+            string picked = Path.Combine(dataDir, "map_folder.txt");
+            Check("...written down in the plugin's own folder, for the next time", File.Exists(picked) && File.ReadAllText(picked).Trim() == folder);
+            Check("the land is read (in a thread of its own) and drawn, on the page", WaitForLand(v) && Papered(MapPixel(v, 195, 183), LitGrass, 6) && MapPixel(v, 215, 179) == Engine.YouGold
+                && Papered(MapPixel(v, 120, 120), Sea, 6), v.Line.Text + " " + MapPixel(v, 195, 183).ToString("X6") + " " + MapPixel(v, 120, 120).ToString("X6"));
+            // the page's aged edge and its rule (the pictures baked into the plugin): darker toward the corners
+            int corner = MapPixel(v, 2, 2), inner = MapPixel(v, 120, 120);
+            Check("...with the page's aged edge round it, out of the pictures baked into the plugin", corner >= 0 && ((corner >> 8) & 255) < ((inner >> 8) & 255) - 20,
+                corner.ToString("X6") + " " + inner.ToString("X6"));
+            Check("...the old picture was let go of", first.Disposed && !v.Picture.Image.Disposed && ACImage.Live == picturesBefore + 2);
+            Check("...and the line under it is the usual one", v.Line.Text == "Drag to move, wheel to zoom, click to mark.", v.Line.Text);
+
+
+            // the mouse: over the land, a click, a pull, the wheel
+            v.MoveTo(100, Top + 300);
+            Frames(200);
+            // (pixel (100, 300) of the picture: 114.5 pixels west and 121.5 south of its middle, six meters each)
+            Check("the mouse over the land: where that is, how far, what a click does", v.Line.Text == "66.2S 78.8W, 1.0 km from you. Click to mark.", v.Line.Text);
+            Chat.Clear();
+            v.Click(100, Top + 300);
+            Frames(200);
+            Check("a click marks the spot: said in chat, the marker in the world, its ring on the map", Chat.Count == 1 && LastChat == "[WP] Marked Map mark at 66.2S 78.8W." && D3D.Live.Count > 0
+                && MapPixel(v, 100, 300) == 0xFFD23C && Window.Label("lblTarget").Text == "Map mark", LastChat + " " + MapPixel(v, 100, 300).ToString("X6"));
+            // the mouse is resting on the ring: its name is written beside it, in the letters baked into the plugin
+            int red = Inked(v, 112, 284, 220, 316, MapAtlas.Link), dark = Inked(v, 112, 284, 220, 316, MapAtlas.Ink);
+            Check("...and what it is is written beside it, in the letters baked into the plugin: in the page's red ink, as the mouse is on it", red > 40 && dark < red, red + " " + dark);
+            int pictures = v.Picture.Pictures;
+            v.Press(200, Top + 200);
+            v.MoveTo(203, Top + 201);
+            Frames(100);
+            Check("the button down and a wobble: nothing moves", v.Picture.Pictures == pictures || MapPixel(v, 215, 179) == Engine.YouGold);
+            v.MoveTo(260, Top + 230);
+            Frames(100);
+            Check("pulled: the picture goes with the mouse", MapPixel(v, 275, 209) == Engine.YouGold && MapPixel(v, 215, 179) != Engine.YouGold && MapPixel(v, 160, 330) == 0xFFD23C, MapPixel(v, 275, 209).ToString("X6"));
+            v.MoveTo(250, Top + 240);
+            v.Release(250, Top + 240);
+            Frames(100);
+            Check("...to where the button comes up, and no click comes of it", MapPixel(v, 265, 219) == Engine.YouGold && Chat.Count == 1, MapPixel(v, 265, 219).ToString("X6"));
+            v.Press(300, Top + 100);
+            v.Release(300, 5);                                       // let go over the row of buttons, above the picture
+            Frames(100);
+            Check("the button comes up outside the picture: still the end of that pull", MapPixel(v, 265, 219 - (Top + 95)) == Engine.YouGold, MapPixel(v, 265, 219 - (Top + 95)).ToString("X6"));
+            v.MoveTo(10, 10);
+            Frames(100);
+            Check("...and the mouse moving on moves nothing", MapPixel(v, 265, 219 - (Top + 95)) == Engine.YouGold && v.Line.Text == "Drag to move, wheel to zoom, click to mark.", v.Line.Text);
+            v.Button("Me").Press();
+            Frames(100);
+            Check("the Me button: you in the middle again", MapPixel(v, 215, 179) == Engine.YouGold && Papered(MapPixel(v, 195, 183), LitGrass, 6));
+            int[] atSix = (int[])v.Picture.Image.Pixels.Clone();
+            v.Wheel(215, Top + 179, 120);
+            Frames(100);
+            Check("the wheel one notch forward: closer (four meters a pixel: what was sea at the picture's edge is land now)", !SameInts(v.Picture.Image.Pixels, atSix)
+                && Papered(MapPixel(v, 150, 160), LitGrass, 4) && Papered(atSix[160 * 430 + 150] & 0xFFFFFF, Sea, 6) && MapPixel(v, 215, 179) == Engine.YouGold, MapPixel(v, 150, 160).ToString("X6"));
+            v.Wheel(215, Top + 179, -120);
+            Frames(100);
+            Check("...one notch back: as it was", SameInts(v.Picture.Image.Pixels, atSix));
+            v.Wheel(215, 5, 120);
+            Frames(100);
+            Check("the wheel over the buttons: nothing", SameInts(v.Picture.Image.Pixels, atSix));
+
+            // the buttons and the boxes
+            v.Button("-").Press();
+            Frames(100);
+            Check("the - button: further out", !SameInts(v.Picture.Image.Pixels, atSix) && Papered(MapPixel(v, 120, 120), Sea, 6 * Engine.MapZoomStep), MapPixel(v, 120, 120).ToString("X6"));
+            v.Button("+").Press();
+            Frames(100);
+            Check("the + button: back in", SameInts(v.Picture.Image.Pixels, atSix));
+            v.Button("Mark").Press();
+            Frames(100);
+            Check("the Mark button: the marked spot in the middle", MapPixel(v, 215, 179) == 0xFFD23C, MapPixel(v, 215, 179).ToString("X6"));
+            v.Button("Up").Press();
+            Frames(100);
+            Check("the Up button on the land: says that levels are a dungeon's", v.Line.Text == "Levels are a dungeon's.", v.Line.Text);
+            v.Button("Dn").Press();
+            Frames(100);
+            Check("...and Dn", v.Line.Text == "Levels are a dungeon's.");
+            v.Button("Me").Press();
+            Chat.Clear();
+            v.Box("Towns").Click();
+            core.Type("/wp map towns");
+            Check("the Towns box unticked: its setting follows, and no other", LastChat == "[WP] The map doesn't show towns." && !v.Box("Towns").Checked && v.Box("NPCs").Checked
+                && v.Box("Portals").Checked, LastChat);
+            v.Box("Towns").Click();
+            core.Type("/wp map towns");
+            Check("...ticked again", LastChat == "[WP] The map shows towns." && v.Box("Towns").Checked, LastChat);
+            v.Box("Favorites").Click();
+            core.Type("/wp map favorites");
+            Check("the Favorites box too", LastChat == "[WP] The map doesn't show your favorites." && !v.Box("Favorites").Checked, LastChat);
+            v.Box("Favorites").Click();
+            int changes = v.Box("Quests").Changes, dungeonsChanged = v.Box("Dungeons").Changes;
+            core.Type("/wp map quests off");
+            Check("/wp map quests off: the Quests box follows, and that is all", !v.Box("Quests").Checked && v.Box("Quests").Changes == changes + 1 && v.Box("Dungeons").Checked
+                && v.Box("Dungeons").Changes == dungeonsChanged);
+            core.Type("/wp map places off");
+            bool allOff = true;
+            foreach (string w in new string[] { "NPCs", "Vendors", "Towns", "Portals", "Dungeons", "Lifestones", "Landmarks" }) if (v.Box(w).Checked) allOff = false;
+            Check("/wp map places off: the boxes of every kind of place follow; Regions and Favorites stay ticked", allOff && v.Box("Regions").Checked && v.Box("Favorites").Checked);
+            core.Type("/wp map places on");
+            core.Type("/wp map quests");
+            Check("...the setting is as the command left it", LastChat == "[WP] The map doesn't show the NPCs that have a quest for you and the places of the quest you follow.", LastChat);
+            v.Box("Quests").Click();
+            core.Type("/wp map quests");
+            Check("the Quests box ticked", LastChat == "[WP] The map shows the NPCs that have a quest for you and the places of the quest you follow.", LastChat);
+
+            // its size
+            Frames(200);
+            v.ResizeTo(600, 500);
+            Frames(100);
+            Check("the window made bigger: the picture fills it, under two rows of boxes still; the line stays under it", v.Picture.Image.Width == 600 && v.Picture.Image.Height == 500 - Top - Line
+                && v.Picture.Rect.Width == 600 && v.Picture.Rect.Top == Top && v.Picture.Rect.Height == 422 && v.Line.Rect.Top == 482 && MapPixel(v, 300, 211) == Engine.YouGold && MapControlsFit(v, 600, 2),
+                v.Picture.Image.Width + "x" + v.Picture.Image.Height + " " + MapControlsWhy(v));
+            v.ResizeTo(780, 500);
+            Frames(100);
+            Check("...wide enough for one row of boxes: the picture starts under it", v.Picture.Rect.Top == Bar + Rows && v.Picture.Image.Height == 500 - Bar - Rows - Line && MapControlsFit(v, 780, 1),
+                v.Picture.Rect.Top + " " + MapControlsWhy(v));
+            v.ResizeTo(100, 100);
+            Frames(100);
+            Check("...as small as it goes: three rows of boxes", v.Picture.Image.Width == 396 && v.Picture.Image.Height == 220 - Bar - 3 * Rows - Line && MapPixel(v, 198, 62) == Engine.YouGold
+                && MapControlsFit(v, 396, 3), v.Picture.Image.Height + " " + MapControlsWhy(v));
+            Bitmap.Pad = 12;
+            v.ResizeTo(430, 436);
+            Frames(100);
+            Check("a bitmap whose rows are longer than their pixels: the picture is right all the same", SameInts(v.Picture.Image.Pixels, atSix) && Bitmap.Locked == 0);
+            Bitmap.Pad = 0;
+            Check("one bitmap at a time, one picture shown (and the two windows' icons)", Bitmap.Live == bitmapsBefore + 1 && ACImage.Live == picturesBefore + 2, Bitmap.Live + " " + ACImage.Live);
+
+            // closed by its own button, opened by the command
+            Frames(2500);
+            string ini = Path.Combine(dataDir, "YourServer_YourMapCharacter.ini");
+            Check("the settings file has it open", File.Exists(ini) && File.ReadAllText(ini).Contains("MapOpen=true") && File.ReadAllText(ini).Contains("MapQuests=true")
+                && File.ReadAllText(ini).Contains("MapNear=10000"));
+            // how far it looks for NPCs and quests: changed by command, kept in the settings file
+            Chat.Clear();
+            Check("/wp map near 2000", core.Type("/wp map near 2000") && LastChat.StartsWith("[WP] The map looks for NPCs with a quest, and for NPCs and vendors, within 2 km of you.", StringComparison.Ordinal), LastChat);
+            Frames(2500);
+            Check("...written to the settings file", File.ReadAllText(ini).Contains("MapNear=2000") && !File.ReadAllText(ini).Contains("MapNear=10000"));
+            Check("/wp map near all", core.Type("/wp map near all") && LastChat.EndsWith("/wp map near <meters> looks closer to home.", StringComparison.Ordinal), LastChat);
+            Frames(2500);
+            Check("...and so is looking as far as the world goes", File.ReadAllText(ini).Contains("MapNear=0"));
+            core.Type("/wp map near 10000");
+            Frames(2500);
+            // the Close button in the row: the window goes, the plugin knows, and it is written down as closed
+            pictures = v.Picture.Pictures;
+            v.Button("Close").Press();
+            Frames(2500);
+            Chat.Clear();
+            core.Type("/wp map status");
+            Check("the Close button closes it: the plugin knows, and no more pictures are made", !v.Visible && Chat.Count > 0
+                && Chat[0].StartsWith("[WP] Map: closed, ", StringComparison.Ordinal) && v.Picture.Pictures == pictures && File.ReadAllText(ini).Contains("MapOpen=false"),
+                Chat.Count > 0 ? Chat[0] : "");
+            Chat.Clear();
+            Check("...and /wp map opens it again, saying nothing", core.Type("/wp map") && v.Visible && Chat.Count == 0, Chat.Count + " " + LastChat);
+            Frames(2500);
+            Check("...with the settings holding it open again", File.ReadAllText(ini).Contains("MapOpen=true"));
+
+            // ...and the same when the window says nothing about a hiding the plugin did itself
+            v.QuietWhenHiddenByCode = true;
+            pictures = v.Picture.Pictures;
+            v.Button("Close").Press();
+            Frames(2500);
+            Chat.Clear();
+            core.Type("/wp map status");
+            Check("a window that says nothing of its own hiding: the Close button still closes the map", !v.Visible && Chat.Count > 0
+                && Chat[0].StartsWith("[WP] Map: closed, ", StringComparison.Ordinal) && v.Picture.Pictures == pictures && File.ReadAllText(ini).Contains("MapOpen=false"),
+                Chat.Count > 0 ? Chat[0] : "");
+            Chat.Clear();
+            Check("...and it opens again, once", core.Type("/wp map") && v.Visible && Chat.Count == 0, Chat.Count + " " + LastChat);
+            Frames(2500);
+            v.QuietWhenHiddenByCode = false;
+
+            pictures = v.Picture.Pictures;
+            v.CloseBox();                                            // the window's own close box, the player's hand on it
+            Frames(2500);
+            Chat.Clear();
+            core.Type("/wp map status");
+            Check("closed by its own button: the plugin knows, and makes no more pictures", Chat.Count > 0 && Chat[0].StartsWith("[WP] Map: closed, NPCs and quests within 10 km of you, every box ticked.", StringComparison.Ordinal)
+                && v.Picture.Pictures == pictures && File.ReadAllText(ini).Contains("MapOpen=false"), Chat.Count > 0 ? Chat[0] : "");
+            StandAt(0x2030001C, 126, 96, 100);
+            Frames(500);
+            Check("...none while you walk either", v.Picture.Pictures == pictures);
+            core.Type("/wp map");
+            Frames(100);
+            Check("/wp map opens it: a picture of where you are now", v.Visible && v.Picture.Pictures == pictures + 1 && MapPixel(v, 215, 179) == Engine.YouGold && !SameInts(v.Picture.Image.Pixels, atSix));
+            StandAt(0x2030001C, 96, 96, 100);
+            Frames(2500);
+
+            // in a dungeon: the Town Network of the made-up files
+            StandAt(0x00070111, 70, -80, 0);
+            Frames(300);
+            Check("you step into a dungeon: its map, and the line says which and which level", v.Line.Text == "Town Network, level 2 of 2.", v.Line.Text);
+            v.Button("Dn").Press();
+            Frames(100);
+            Check("the Dn button: the level below", v.Line.Text == "Level 1 of 2 (counted from the lowest).", v.Line.Text);
+            v.Button("Up").Press();
+            v.Button("Up").Press();
+            Frames(100);
+            Check("the Up button, twice: all levels", v.Line.Text == "All 2 levels.", v.Line.Text);
+            StandAt(0x2030001C, 96, 96, 100);
+            Frames(300);
+
+            // logging off and in
+            core.CharacterFilter.LogOut();
+            Check("at logoff the window closes", !v.Visible);
+            Frames(300);
+            Check("...the settings still have it open", File.ReadAllText(ini).Contains("MapOpen=true"));
+            core.CharacterFilter.Login();
+            Frames(300);
+            Check("...and at login it opens again, on the land that is read already", v.Visible && Papered(MapPixel(v, 195, 183), LitGrass, 6) && MapPixel(v, 215, 179) == Engine.YouGold);
+            Check("the next session finds the files by itself", File.ReadAllText(picked).Trim() == folder);
+
+            // shutting down
+            ACImage last = v.Picture.Image;
+            plugin.TestShutdown();
+            Check("shutdown: the window and its pictures are let go of, the bitmap too", v.IsDisposed && last.Disposed && v.Icon.Disposed && Bitmap.Live == bitmapsBefore && Bitmap.Locked == 0
+                && HudView.Disposals >= 1, Bitmap.Live + " " + ACImage.Live);
+            core.Frame();
+            Check("...and the game's two files are free again: they can be written to, renamed and put back", CanRename(cellFile) && CanRename(portalFile));
+            Check("the game was sent nothing", core.Actions.Parsed.Count == 0);
+            Check("the game's files are as they were, and alone in their folder", SameBytes(File.ReadAllBytes(cellFile), cellBefore) && SameBytes(File.ReadAllBytes(portalFile), portalBefore)
+                && Directory.GetFiles(folder).Length == 2);
+            Check("no errors were logged", (File.Exists(errors) ? new FileInfo(errors).Length : 0) == errorBytes, File.Exists(errors) ? File.ReadAllText(errors) : "");
+
+            // a second session: the folder written down is found without being told
+            NewPlugin();
+            core.CharacterFilter.FakeName = "YourMapCharacter";
+            plugin.TestStartup();
+            HudView v2 = HudView.Last;
+            StandAt(0x2030001C, 96, 96, 100);
+            core.CharacterFilter.Login();
+            Frames(200);
+            Check("the next session: its own window, open as the last one was left", !ReferenceEquals(v2, v) && v2.Visible && v2.Picture.Image != null);
+            Check("...the folder that was picked is used, and the land comes", WaitForLand(v2) && Papered(MapPixel(v2, 195, 183), LitGrass, 6), v2.Line.Text);
+            Chat.Clear();
+            core.Type("/wp map check");
+            Check("/wp map check reads every shapes' file there", LastChat.StartsWith("[WP] Rooms' shapes: 1 of 3 files read whole, 5 shapes, 5 floors.", StringComparison.Ordinal), LastChat);
+            core.Type("/wp map dats auto");
+            Check("/wp map dats auto: the folder is forgotten; with none to be found, said so", !File.Exists(picked) && LastChat == "[WP] Can't use that: the game's files were not found.", LastChat);
+            core.Type("/wp map off");
+            Frames(2500);
+            plugin.TestShutdown();
+
+            // no Virindi View Service
+            section = "map: no Virindi View Service";
+            ViewSystemSelector.Virindi = false;
+            int made = HudView.Created;
+            NewPlugin();
+            core.CharacterFilter.FakeName = "YourMapCharacter";
+            plugin.TestStartup();
+            StandAt(0x2030001C, 96, 96, 100);
+            core.CharacterFilter.Login();
+            Frames(300);
+            Chat.Clear();
+            Check("no window is made", HudView.Created == made && Window != null);
+            core.Type("/wp map");
+            Check("/wp map says what it needs, and that the rest works", LastChat == "[WP] The map window needs Virindi View Service (it isn't running). The rest of the plugin works without it.", LastChat);
+            Window.Button("btnMap").Press();
+            Check("...the Map button too", Chat.Count == 2 && Chat[1] == Chat[0]);
+            core.Type("/wp here");
+            Frames(300);
+            Check("...and it does", D3D.Live.Count > 0 && Window.Label("lblTarget").Text == "Here");
+            plugin.TestShutdown();
+            ViewSystemSelector.Virindi = true;
+
+            // Virindi is there, but the window can't be made
+            section = "map: a window that can't be made";
+            HudView.FailCreate = true;
+            NewPlugin();
+            core.CharacterFilter.FakeName = "YourMapCharacter";
+            plugin.TestStartup();
+            HudView.FailCreate = false;
+            StandAt(0x2030001C, 96, 96, 100);
+            core.CharacterFilter.Login();
+            Frames(300);
+            Chat.Clear();
+            core.Type("/wp map on");
+            Check("the plugin runs, and /wp map says why there is no map", LastChat == "[WP] The map window needs Virindi View Service (InvalidOperationException: no map window today). The rest of the plugin works without it.",
+                LastChat);
+            string log = File.Exists(errors) ? File.ReadAllText(errors) : "";
+            Check("...the reason is in the log, once", (File.Exists(errors) ? new FileInfo(errors).Length : 0) > errorBytes && log.Contains("no map window today")
+                && log.IndexOf("no map window today", StringComparison.Ordinal) == log.LastIndexOf("no map window today", StringComparison.Ordinal), log.Length > 400 ? log.Substring(log.Length - 400) : log);
+            core.Type("/wp here");
+            Frames(300);
+            Check("...the marker works", D3D.Live.Count > 0);
+            plugin.TestShutdown();
+
+            // the window is there, but a picture can't be put into it
+            section = "map: a picture that can't be shown";
+            NewPlugin();
+            core.CharacterFilter.FakeName = "YourMapCharacter";
+            plugin.TestStartup();
+            HudView v3 = HudView.Last;
+            StandAt(0x2030001C, 96, 96, 100);
+            core.CharacterFilter.Login();
+            Frames(300);
+            long before = File.Exists(errors) ? new FileInfo(errors).Length : 0;
+            int live = ACImage.Live;
+            HudPictureBox.FailImages = true;
+            core.Type("/wp map on");
+            Frames(3000);
+            Check("the window is open, has no picture, and the line under it says so", v3.Visible && v3.Picture.Image == null
+                && v3.Line.Text == "The map ran into an error (InvalidOperationException). /wp status and errors.txt say more.", v3.Line.Text);
+            Chat.Clear();
+            core.Type("/wp status");
+            Check("...the status has the error", Said("[WP] Last drawing error: the map: InvalidOperationException: no pictures today"));
+            string log3 = File.Exists(errors) ? File.ReadAllText(errors).Substring((int)before) : "";
+            int times = 0;
+            for (int at = log3.IndexOf("no pictures today", StringComparison.Ordinal); at >= 0; at = log3.IndexOf("no pictures today", at + 1, StringComparison.Ordinal)) times++;
+            Check("...the log has it five times, not once for every try", times == 5, times.ToString());
+            Check("...no picture is left lying about", ACImage.Live == live, (ACImage.Live - live).ToString());
+            core.Type("/wp here");
+            Frames(300);
+            Check("...and the rest of the plugin goes on: the marker, the window", D3D.Live.Count > 0 && Window.Label("lblTarget").Text == "Here");
+            HudPictureBox.FailImages = false;
+            core.Type("/wp map in");
+            Frames(400);
+            Check("once pictures can be shown again, the map is back: its picture, and its own line", v3.Picture.Image != null
+                && !v3.Line.Text.StartsWith("The map ran into an error", StringComparison.Ordinal), v3.Line.Text);
+            core.Type("/wp map off");
+            plugin.TestShutdown();
+        }
+        finally
+        {
+            ViewSystemSelector.Virindi = true;
+            HudView.FailCreate = false;
+            HudPictureBox.FailImages = false;
+            Bitmap.Pad = 0;
+            try { Directory.Delete(folder, true); } catch (IOException) { }
+        }
+    }
+
+    static bool SameInts(int[] a, int[] b)
+    {
+        if (a == null || b == null || a.Length != b.Length) return false;
+        for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false;
+        return true;
+    }
+
+    static bool SameBytes(byte[] a, byte[] b)
+    {
+        if (a == null || b == null || a.Length != b.Length) return false;
+        for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false;
+        return true;
+    }
+
+    /// <summary>Is a file free: can it be renamed and put back?</summary>
+    static bool CanRename(string file)
+    {
+        try
+        {
+            File.Move(file, file + ".moved");
+            File.Move(file + ".moved", file);
+            using (FileStream f = new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) return f.CanWrite;
+        }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
     }
 
     // ============================================================================================

@@ -4,6 +4,7 @@
 // PluginCore.cs - the Decal plugin: wires game events to the Engine and gives it the game's data.
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Reflection;
@@ -29,6 +30,7 @@ namespace WaypointMarker
         int viewWidth, viewHeight, nextViewRead;   // the 3D view's size in pixels, asked of Decal once a second
         bool viewKnown;
         MainView view;
+        MapView mapView;
         string dataDir, settingsFile;
         bool loggedIn;
         int nextSave, nextPoll;
@@ -59,6 +61,7 @@ namespace WaypointMarker
                 GraphicsReset += OnGraphicsReset;
 
                 view = MainView.TryCreate(Host, engine, new MainView.ErrorSink(Log));
+                StartMap();
 
                 // loaded while already in the game (plugin added or reloaded mid-session)
                 if (Core.CharacterFilter.LoginStatus == 3) OnLogin(null, EventArgs.Empty);
@@ -83,6 +86,8 @@ namespace WaypointMarker
                 SaveSettings();
                 if (engine != null) engine.FlushTracker();     // the game was closed without a logoff: kill counts that moved
                 if (view != null) { view.Dispose(); view = null; }
+                if (mapView != null) { mapView.Dispose(); mapView = null; }
+                if (engine != null) engine.MapFiles.Dispose();  // the game's two data files, held open for reading
                 if (drawer != null) { drawer.ClearTest(); drawer.Clear(); }
             }
             catch (Exception ex) { Log(ex); }
@@ -165,6 +170,94 @@ namespace WaypointMarker
                 if (s == null) throw new FileNotFoundException("the quest table is not in the DLL");
                 return QuestTable.LoadGzip(s);
             }
+        }
+
+        // ---------------------------------------------------------------- the map (1.16)
+
+        /// <summary>
+        /// The map's window, its letters, and how to find the game's own data files. Those are only looked for
+        /// (GameFolders, below) and opened when the map is first shown or asked about, and only ever read.
+        /// </summary>
+        void StartMap()
+        {
+            try
+            {
+                engine.SetMapFont(new Engine.MapFontLoader(LoadMapFont));
+                engine.SetMapArt(new Engine.MapArtLoader(LoadMapArt));
+                engine.MapFolderFile = IOPath.Combine(dataDir, "map_folder.txt");
+                engine.MapFindFolders = new Engine.MapFolderFinder(GameFolders);
+                string why;
+                mapView = MapView.TryCreate(Host, engine, new MapView.ErrorSink(Log), out why);
+                engine.MapAvailable = mapView != null;
+                engine.MapUnavailableWhy = why;
+            }
+            catch (Exception ex)
+            {
+                Log(ex);
+                engine.MapAvailable = false;
+                engine.MapUnavailableWhy = ex.Message;
+            }
+        }
+
+        /// <summary>How often the folders were looked for (the offline simulation holds this to: not before the map is opened, and once).</summary>
+        internal static int FolderLookups;
+
+        static MapArt LoadMapArt()
+        {
+            using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("WaypointMarker.mapart.bin.gz"))
+            {
+                if (s == null) throw new FileNotFoundException("the map's pictures are not in the DLL");
+                return MapArt.LoadGzip(s);
+            }
+        }
+
+        static MapFont LoadMapFont()
+        {
+            using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("WaypointMarker.mapfont.bin.gz"))
+            {
+                if (s == null) throw new FileNotFoundException("the map's letters are not in the DLL");
+                return MapFont.LoadGzip(s);
+            }
+        }
+
+        /// <summary>
+        /// Folders the game's data files may be in, the likeliest first: where the game itself runs from, the
+        /// folder Decal was told the game is in, the one the game's installer wrote down, and where it installs
+        /// by default. Each is its own try: a registry that won't be read is one guess less. (A folder picked
+        /// with /wp map dats comes before all of these: the engine keeps that one.)
+        /// </summary>
+        static string[] GameFolders()
+        {
+            FolderLookups++;
+            List<string> all = new List<string>();
+            try
+            {
+                using (Process me = Process.GetCurrentProcess()) all.Add(IOPath.GetDirectoryName(me.MainModule.FileName));
+            }
+            catch { }
+            AddFromRegistry(all, "SOFTWARE\\Decal\\Agent", "PortalPath");
+            AddFromRegistry(all, "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{F0EE55BA-193D-4670-90C0-76E0E25F3A08}", "InstallLocation");
+            // (on the drive Windows is on only: asking after a folder on a drive that isn't there can take long)
+            string drive = Environment.GetEnvironmentVariable("SystemDrive");
+            if (string.IsNullOrEmpty(drive) || drive.Length != 2 || drive[1] != ':') drive = "C:";
+            all.Add(drive + "\\Turbine\\Asheron's Call");
+            all.Add(drive + "\\Program Files (x86)\\Turbine\\Asheron's Call");
+            all.Add(drive + "\\Program Files\\Turbine\\Asheron's Call");
+            return all.ToArray();
+        }
+
+        static void AddFromRegistry(List<string> all, string key, string value)
+        {
+            try
+            {
+                using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(key, false))
+                {
+                    if (k == null) return;
+                    string s = k.GetValue(value) as string;
+                    if (!string.IsNullOrEmpty(s)) all.Add(s);
+                }
+            }
+            catch { }
         }
 
         static string Safe(string s)
@@ -351,6 +444,7 @@ namespace WaypointMarker
                     nextPoll = unchecked(now + 250);
                     view.Poll();                               // has another tab of the window been opened?
                 }
+                if (mapView != null) mapView.Frame(now);       // the map's picture, a few times a second while its window is open
             }
             catch (Exception ex) { Log(ex); }
         }

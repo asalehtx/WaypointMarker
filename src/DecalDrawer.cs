@@ -28,9 +28,12 @@ namespace WaypointMarker
         const int Green = unchecked((int)0xFF3CB43C);       // 1.12: the cube that stands in for a green diamond
         const int Gray = unchecked((int)0xFFA0A09C);        // ...and for a gray one
         // Decal's 3D text is lit by the world like any object: in daylight it comes out at about 70% of its color, so
-        // plain yellow turns olive and all but disappears on sand. The words are therefore a light yellow, and behind
-        // each line stands the same line in black, a little lower and to the right.
-        const int LabelColor = unchecked((int)0xFFFFEC82);
+        // plain yellow turns olive and all but disappears on sand. The words are therefore white, and behind each
+        // line stands the same line in black, a little lower and to the right.
+        // (1.16.3: white. Until then they were a light yellow, 0xFFEC82, which on sunlit grass came out the color
+        // of the ground under it. White loses less to the light, and tells the marker's words from the game's own
+        // gold ones at a glance.)
+        const int LabelColor = unchecked((int)0xFFFFFFFF);
         const int EdgeColor = unchecked((int)0xFF000000);
         const int ContractIcon = 0x06006FD6;                // the game's quest contract icon
         const string Font = "Arial";

@@ -44,8 +44,11 @@ $CSC -nologo -noconfig -nostdlib -langversion:3 -warn:4 -nowarn:1701,1702,1030,0
   -resource:res/diamond_green.png,WaypointMarker.diamond_green.png \
   -resource:res/diamond_gray.png,WaypointMarker.diamond_gray.png \
   -resource:res/diamond.png,WaypointMarker.diamond.png \
+  -resource:res/mapfont.bin.gz,WaypointMarker.mapfont.bin.gz \
+  -resource:res/mapart.bin.gz,WaypointMarker.mapart.bin.gz \
   -out:"$OUT/WaypointMarker.dll" \
   src/Properties/AssemblyInfo.cs src/Geo.cs src/TextFit.cs src/Camera.cs src/Places.cs src/Route.cs src/Quests.cs src/Settings.cs src/Interfaces.cs src/Tracker.cs src/Xp.cs src/Engine.cs src/EngineQuests.cs src/EngineTracker.cs src/EngineXp.cs \
-  src/DecalDrawer.cs src/PluginCore.cs src/MainView.cs src/VirindiViews/*.cs
+  src/Dat.cs src/MapData.cs src/MapDraw.cs src/MapSource.cs src/EngineMap.cs \
+  src/DecalDrawer.cs src/PluginCore.cs src/MainView.cs src/MapView.cs src/VirindiViews/*.cs
 
 ls -la "$OUT/WaypointMarker.dll" | awk '{print "built", $9, $5, "bytes"}'

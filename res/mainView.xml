@@ -6,9 +6,10 @@
       <control progid="DecalControls.FixedLayout" clipped="">
         <control progid="DecalControls.StaticText" name="lblTarget" left="8" top="6" width="504" height="16" text="No waypoint" />
         <control progid="DecalControls.StaticText" name="lblDistance" left="8" top="24" width="504" height="16" text="" />
-        <control progid="DecalControls.PushButton" name="btnSel" left="8" top="46" width="164" height="20" text="Mark selected" />
-        <control progid="DecalControls.PushButton" name="btnHere" left="177" top="46" width="165" height="20" text="Mark here" />
-        <control progid="DecalControls.PushButton" name="btnClear" left="347" top="46" width="165" height="20" text="Clear" />
+        <control progid="DecalControls.PushButton" name="btnSel" left="8" top="46" width="122" height="20" text="Mark selected" />
+        <control progid="DecalControls.PushButton" name="btnHere" left="135" top="46" width="122" height="20" text="Mark here" />
+        <control progid="DecalControls.PushButton" name="btnClear" left="262" top="46" width="122" height="20" text="Clear" />
+        <control progid="DecalControls.PushButton" name="btnMap" left="389" top="46" width="123" height="20" text="Map" />
         <control progid="DecalControls.Notebook" name="nbMark" left="8" top="70" width="504" height="242">
           <page label="Find">
             <control progid="DecalControls.FixedLayout" clipped="">

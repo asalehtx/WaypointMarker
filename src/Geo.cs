@@ -84,6 +84,16 @@ namespace WaypointMarker
             return Math.Sqrt(dx * dx + dy * dy + dz * dz);
         }
 
+        /// <summary>
+        /// Is b within that many meters of a, height included? The same answer as Distance(a, b) &lt;= meters, worked
+        /// out without the square root: the map tests thousands of spots against one limit for every picture.
+        /// </summary>
+        public static bool Within(AcPos a, AcPos b, double meters)
+        {
+            double dx = b.GlobalX - a.GlobalX, dy = b.GlobalY - a.GlobalY, dz = b.Z - a.Z;
+            return dx * dx + dy * dy + dz * dz <= meters * meters;
+        }
+
         /// <summary>Distance on the map, ignoring height.</summary>
         public static double Distance2D(AcPos a, AcPos b)
         {

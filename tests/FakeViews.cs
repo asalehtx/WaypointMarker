@@ -59,6 +59,9 @@ namespace MyClasses.MetaViewWrappers
         public static readonly List<string> Withheld = new List<string>();
         /// <summary>The window made last.</summary>
         public static FakeView Last;
+        /// <summary>Is Virindi View Service running? (1.16: the map's window asks; the stand-in for what it then uses is FakeVirindi.cs.)</summary>
+        public static bool Virindi = true;
+        public static bool IsPresent(PluginHost host, eViewSystem system) { return system == eViewSystem.DecalInject || Virindi; }
 
         public static IView CreateViewResource(PluginHost host, string resource)
         {
